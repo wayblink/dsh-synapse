@@ -3762,9 +3762,6 @@ window.addEventListener('message', event => {
     const current = currentDshWorkspace()
     if (current !== undefined && current.id !== state.selectedDshWorkspaceId) void openDshWorkspace(current.id).catch(setError)
     else if (state.selectedDshWorkspaceId !== null) void openDshWorkspace(state.selectedDshWorkspaceId).catch(setError)
-    // The dock opens before a current Session may be resolvable; show the first
-    // workspace instead of an empty canvas, and let current-session correct it.
-    else if (nextWorkspaces.length > 0) void openDshWorkspace(nextWorkspaces[0].id).catch(setError)
     else if (canReplaceView()) render()
   }
   if (data.type === 'synapse:current-session') {

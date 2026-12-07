@@ -143,6 +143,12 @@ async function loadBridge(options = {}) {
   const pendingEffects = []
   let mountedSession = options.mountedSession ?? null
   let unmounts = 0
+  // The tab inventory the controller publishes across Sessions, and the
+  // mounted-Session observable the bridge follows.
+  const inventoryEntries = []
+  const inventoryListeners = new Set()
+  const mountedListeners = new Set()
+  const publishInventory = () => { for (const listener of [...inventoryListeners]) listener() }
 
   const chatSnapshot = {
     // The activated view source `target('chat')` resolves to is the only place
@@ -344,14 +350,33 @@ async function loadBridge(options = {}) {
   const sidebarRight = {
     // One docking surface per Session; the controller reports which Session's
     // pane is on screen so an open lands on the arriving Session only.
-    mounted: { getSnapshot: () => mountedSession, subscribe: () => () => {} },
+    mounted: {
+      getSnapshot: () => mountedSession,
+      subscribe: listener => {
+        mountedListeners.add(listener)
+        return () => mountedListeners.delete(listener)
+      },
+    },
+    // Open-tab inventory across every saved and adopted Session.
+    openTabs: {
+      getSnapshot: () => [...inventoryEntries],
+      subscribe: listener => {
+        inventoryListeners.add(listener)
+        return () => inventoryListeners.delete(listener)
+      },
+    },
     openTab(kind) {
       openTabs.push(kind)
       const failures = options.openTabFailures ?? 0
       if (openTabs.length <= failures) throw new Error('the arriving Session has no dock surface yet')
+      if (typeof mountedSession === 'string') {
+        inventoryEntries.push({ sessionId: mountedSession, tabId: `${mountedSession}:${inventoryEntries.length}`, kind, contentId: '' })
+        publishInventory()
+      }
     },
   }
   if (options.mountedInterface === false) delete sidebarRight.mounted
+  if (options.openTabsInterface === false) delete sidebarRight.openTabs
 
   const ctx = {
     sessions,
@@ -530,7 +555,13 @@ async function loadBridge(options = {}) {
     // Flip the Host-reported running bit the list row carries.
     setRunning: (id, running) => { rows.set(id, { ...rows.get(id), running }) },
     // The dock reports the Session whose pane is on screen.
-    setMountedSession: value => { mountedSession = value },
+    setMountedSession: value => {
+      mountedSession = value
+      for (const listener of [...mountedListeners]) listener()
+    },
+    // The user closes every copy of the map through the dock's own controls.
+    closeMapTabs: () => { inventoryEntries.length = 0; publishInventory() },
+    inventory: () => [...inventoryEntries],
     message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-synapse', ...data } }),
     anchorScrolled: () => anchorScrolled,
     chatChanged: () => { for (const listener of [...chatListeners]) listener() },
@@ -1206,6 +1237,51 @@ test('stops re-opening the map tab when the dock never mounts the arriving Sessi
   await bridge.advance(60_000)
   assert.deepEqual(bridge.openTabs(), [])
   assert.equal(bridge.pendingTimers(), 0)
+})
+
+test('sends the current Session before the workspace list so the map opens the right workspace', async () => {
+  const bridge = await loadBridge({
+    sessions: [sessionRow('session-current', { retainedBy: { mainView: 1 } })],
+    retained: ['session-current'],
+  })
+  bridge.message({ type: 'synapse:request-current' })
+  const current = bridge.posted.findIndex(message => message.type === 'synapse:current-session')
+  const workspaces = bridge.posted.findIndex(message => message.type === 'synapse:workspaces')
+  assert.ok(current >= 0 && workspaces >= 0)
+  assert.ok(current < workspaces, 'current-session must land before the workspace list')
+})
+
+test('re-opens the map tab when the Conversation switches Sessions while the map is open', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-a', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-b'),
+    ],
+    mountedSession: 'session-a',
+  })
+  bridge.clickHeader()
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+  assert.deepEqual(bridge.inventory().map(entry => entry.sessionId), ['session-a'])
+
+  // A native switch moves the dock to another Session whose surface has no map
+  // tab; the open map follows instead of leaving the panel blank.
+  bridge.setMountedSession('session-b')
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map', 'dsh-synapse-map'])
+  assert.deepEqual(bridge.inventory().map(entry => entry.sessionId), ['session-a', 'session-b'])
+})
+
+test('stops following Session switches once every map tab is closed', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-a', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-b'),
+    ],
+    mountedSession: 'session-a',
+  })
+  bridge.clickHeader()
+  bridge.closeMapTabs()
+  bridge.setMountedSession('session-b')
+  assert.equal(bridge.openTabs().length, 1)
 })
 
 test('opens the map tab immediately when the dock exposes no mounted Session', async () => {
