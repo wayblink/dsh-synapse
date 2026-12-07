@@ -80,6 +80,61 @@ test('connects a restored fork to its DSH seed boundary, not its canvas position
   assert.equal(childTurn.parentId, parentTurns[1].id)
 })
 
+test('connects a zero-seed child session to the latest parent card when no anchor exists', async () => {
+  const { conversationCards } = await loadConversationCards()
+  const cards = conversationCards([
+    {
+      id: 'parent', parentId: null,
+      messages: [
+        { kind: 'user', text: '第一轮', sourceSeq: 1 },
+        { kind: 'assistant', text: '第一轮回答', sourceSeq: 2 },
+        { kind: 'user', text: '第二轮', sourceSeq: 5 },
+        { kind: 'assistant', text: '第二轮回答', sourceSeq: 6 },
+      ],
+    },
+    {
+      id: 'child', parentId: 'parent', sourceSeedLength: 0,
+      messages: [
+        { kind: 'user', text: '子会话问题', sourceSeq: 7 },
+        { kind: 'assistant', text: '子会话回答', sourceSeq: 8 },
+      ],
+    },
+  ])
+  const parentTurns = cards.filter(card => card.dshThreadId === 'parent')
+  const childTurn = cards.find(card => card.dshThreadId === 'child')
+  assert.equal(childTurn.parentId, parentTurns.at(-1).id)
+})
+
+test('keeps an explicit branch anchor ahead of the zero-seed fallback', async () => {
+  const { conversationCards, state } = await loadConversationCards()
+  state.branchAnchors.set('child', 'parent:turn:1')
+  const cards = conversationCards([
+    {
+      id: 'parent', parentId: null,
+      messages: [
+        { kind: 'user', text: '第一轮', sourceSeq: 1 },
+        { kind: 'assistant', text: '第一轮回答', sourceSeq: 2 },
+        { kind: 'user', text: '第二轮', sourceSeq: 5 },
+        { kind: 'assistant', text: '第二轮回答', sourceSeq: 6 },
+      ],
+    },
+    {
+      id: 'child', parentId: 'parent', sourceSeedLength: 0,
+      messages: [{ kind: 'user', text: '子会话问题', sourceSeq: 7 }],
+    },
+  ])
+  assert.equal(cards.find(card => card.dshThreadId === 'child').parentId, 'parent:turn:1')
+})
+
+test('leaves a zero-seed child unconnected when the parent has no cards', async () => {
+  const { conversationCards } = await loadConversationCards()
+  const cards = conversationCards([
+    { id: 'parent', parentId: null, dshSessionId: 'session-parent', messages: [] },
+    { id: 'child', parentId: 'parent', sourceSeedLength: 0, messages: [{ kind: 'user', text: '子会话问题', sourceSeq: 1 }] },
+  ])
+  assert.equal(cards.find(card => card.dshThreadId === 'child').parentId, null)
+})
+
 test('uses a restored child message sequence to reconnect a legacy fork at its user turn', async () => {
   const { conversationCards } = await loadConversationCards()
   const cards = conversationCards([

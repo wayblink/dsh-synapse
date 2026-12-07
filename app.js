@@ -1212,7 +1212,11 @@ function conversationCards(threads) {
       const inheritedTurn = Number.isSafeInteger(seedLength)
         ? parentCards?.filter(candidate => Number.isInteger(candidate.sourceSeq) && candidate.sourceSeq < seedLength).at(-1)
         : undefined
-      card.parentId = state.branchAnchors.get(card.dshThreadId) ?? inheritedTurn?.id ?? null
+      // Subagent/child Sessions often carry sourceSeedLength=0 and no durable
+      // fork cut. They still belong to the parent thread, so connect them to
+      // its latest card instead of leaving the branch visually orphaned.
+      const zeroSeedTurn = seedLength === 0 ? parentCards?.at(-1) : undefined
+      card.parentId = state.branchAnchors.get(card.dshThreadId) ?? inheritedTurn?.id ?? zeroSeedTurn?.id ?? null
     }
   }
   return layoutConversationGraph(cards, threads)
