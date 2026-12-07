@@ -93,6 +93,19 @@ const savedCollapsedCards = (() => {
 const CARD_WIDTH = 310
 const CARD_HEIGHT = 276
 const CARD_GAP_Y = 42
+const CARD_GAP_X = 42
+const LAYOUT_MODE_KEY = 'dsh-synapse:layout-mode:v1'
+const LAYOUT_MODES = ['vertical', 'horizontal', 'serpentine']
+const DEFAULT_LAYOUT_MODE = 'vertical'
+const readLayoutMode = () => {
+  try {
+    const stored = localStorage.getItem(LAYOUT_MODE_KEY)
+    return LAYOUT_MODES.includes(stored) ? stored : DEFAULT_LAYOUT_MODE
+  } catch { return DEFAULT_LAYOUT_MODE }
+}
+const persistLayoutMode = mode => {
+  try { localStorage.setItem(LAYOUT_MODE_KEY, mode) } catch { /* Private browsing may disable local storage. */ }
+}
 const CAMERA_INSET_X = 56
 const CAMERA_INSET_Y = 56
 // Fixed world-space margins do not expand to most of the map at 20% zoom.
@@ -109,7 +122,7 @@ const DETAIL_PAGE_MESSAGES = 40
 // and the map draws its own sidebar toggle (there is no host overlay to cover).
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
-  summaries: [], workspace: null, activeId: null, selectedCardId: null, mode: 'canvas', zoom: 1, currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
+  summaries: [], workspace: null, activeId: null, selectedCardId: null, mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -120,7 +133,7 @@ const state = {
   draft: null, error: '', workspaceLoad: 0, workspaceLoadOwner: null, workspaceLoadBusy: false, workspaceFingerprint: null, workspaceSummariesSignature: null, workspaceDshSignature: null, workspacesSignature: null, branchAnchors: new Map(savedBranchAnchors), cardPositions: new Map(savedCardPositions), collapsedCardIds: new Set(savedCollapsedCards), quickPhrases: savedQuickPhrases, quickPhraseEditorOpen: false,
   dragging: false, canvasGesture: false, canvasRefreshAfter: 0, canvasViewInitialized: false, canvasCamera: { x: 0, y: 0 }, mapCardSessionSwitches: new Set(),
   expandedMessageIds: new Set(),
-  canvasCards: undefined, canvasCardsById: undefined, canvasGraph: undefined, mountedCardIds: new Set(), canvasNeedsCenter: false, embedFitted: false,
+  canvasCards: undefined, canvasCardsById: undefined, canvasGraph: undefined, mountedCardIds: new Set(), canvasNeedsCenter: false,
   detailScrollByThread: new Map(), detailThreadId: null, detailTargetCardId: null, detailPageByThread: new Map(),
   inspectorCardId: null, inspectorOpening: false, inspectorScrollByCard: new Map(),
 }
@@ -282,6 +295,18 @@ function resetCanvasCamera() {
   cancelCanvasZoom()
   state.canvasViewInitialized = false
   state.canvasCamera = { x: 0, y: 0 }
+}
+
+function setLayoutMode(mode) {
+  if (!LAYOUT_MODES.includes(mode) || mode === state.layoutMode) return
+  state.layoutMode = mode
+  persistLayoutMode(mode)
+  state.zoom = 1
+  // A new pattern owns the coordinates: drop manual drags so the switch is
+  // deterministic instead of layering a grid over scattered cards.
+  resetCardPositions()
+  resetCanvasCamera()
+  render()
 }
 
 async function api(path, options = {}) {
@@ -871,23 +896,35 @@ function firstAvailableCardPosition(position, occupied) {
   }
 }
 
+function connectorPathBetween(fromPosition, toPosition) {
+  // Horizontal chains leave from the right edge; vertical chains and snake
+  // rows leave from the bottom. The dominant delta picks the anchor pair.
+  const horizontal = Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
+  if (horizontal) {
+    const fromX = fromPosition.x + CARD_WIDTH
+    const fromY = fromPosition.y + CARD_HEIGHT / 2
+    const toX = toPosition.x
+    const toY = toPosition.y + CARD_HEIGHT / 2
+    const bend = Math.min(110, Math.max(36, Math.abs(toX - fromX) * .2))
+    return `M ${fromX} ${fromY} C ${fromX + bend} ${fromY}, ${toX - bend} ${toY}, ${toX} ${toY}`
+  }
+  const fromX = fromPosition.x + CARD_WIDTH / 2
+  const fromY = fromPosition.y + CARD_HEIGHT
+  const toX = toPosition.x + CARD_WIDTH / 2
+  const toY = toPosition.y
+  const bend = Math.min(110, Math.max(36, Math.abs(toY - fromY) * .2))
+  return `M ${fromX} ${fromY} C ${fromX} ${fromY + bend}, ${toX} ${toY - bend}, ${toX} ${toY}`
+}
+
 function connectorPath(fromPosition, toPosition) {
-  const fromX = fromPosition.x + CARD_WIDTH
-  const fromY = fromPosition.y + CARD_HEIGHT / 2
-  const toX = toPosition.x
-  const toY = toPosition.y + CARD_HEIGHT / 2
-  const bend = Math.min(110, Math.max(36, Math.abs(toX - fromX) * .2))
-  return `M ${fromX} ${fromY} C ${fromX + bend} ${fromY}, ${toX - bend} ${toY}, ${toX} ${toY}`
+  return connectorPathBetween(fromPosition, toPosition)
 }
 
 function connectorPathFromElements(fromCard, toCard) {
-  const fromX = Number.parseFloat(fromCard.style.left) + CARD_WIDTH
-  const fromY = Number.parseFloat(fromCard.style.top) + CARD_HEIGHT / 2
-  const toX = Number.parseFloat(toCard.style.left)
-  const toY = Number.parseFloat(toCard.style.top) + CARD_HEIGHT / 2
-  if (![fromX, fromY, toX, toY].every(Number.isFinite)) return null
-  const bend = Math.min(110, Math.max(36, Math.abs(toX - fromX) * .2))
-  return `M ${fromX} ${fromY} C ${fromX + bend} ${fromY}, ${toX - bend} ${toY}, ${toX} ${toY}`
+  const fromPosition = { x: Number.parseFloat(fromCard.style.left), y: Number.parseFloat(fromCard.style.top) }
+  const toPosition = { x: Number.parseFloat(toCard.style.left), y: Number.parseFloat(toCard.style.top) }
+  if (![fromPosition.x, fromPosition.y, toPosition.x, toPosition.y].every(Number.isFinite)) return null
+  return connectorPathBetween(fromPosition, toPosition)
 }
 
 function selectorValue(value) {
@@ -931,7 +968,33 @@ function refreshCardConnectors(cardId) {
   }
 }
 
+function canvasViewportWidth() {
+  const viewport = document.querySelector('.canvas-viewport')
+  if (viewport instanceof HTMLElement) {
+    const width = viewport.getBoundingClientRect().width
+    if (width > 0) return width
+  }
+  return Math.max(320, window.innerWidth)
+}
+
 function initialCanvasCamera(cards) {
+  // Serpentine is width-bound: frame the whole block instead of a card.
+  if (state.layoutMode === 'serpentine') {
+    if (cards.length === 0) return { x: 0, y: 0 }
+    let left = Infinity
+    let right = -Infinity
+    let top = Infinity
+    for (const card of cards) {
+      left = Math.min(left, card.position.x)
+      right = Math.max(right, card.position.x + CARD_WIDTH)
+      top = Math.min(top, card.position.y)
+    }
+    const width = canvasViewportWidth()
+    const contentWidth = Math.max(CARD_WIDTH, right - left)
+    const zoom = Math.max(.2, Math.min(1, (width - 48) / contentWidth))
+    state.zoom = zoom
+    return { x: Math.round((width - contentWidth * zoom) / 2 - left * zoom), y: Math.round(24 - top * zoom) }
+  }
   const draft = state.draft?.kind === 'new' ? { id: 'draft:new', position: { x: 86, y: 82 } } : draftPlacement(cards)
   // Focus the active conversation's latest turn, not its first: after many
   // rounds the canvas should open where work is happening, at the newest card.
@@ -993,6 +1056,35 @@ function layoutConversationGraph(cards, threads) {
   for (const thread of threads) if (thread.parentId === null) visitThread(thread.id)
   for (const thread of threads) visitThread(thread.id)
 
+  // Serpentine drops tree geometry on purpose: cards follow reading order and
+  // wrap at the viewport width, so a long conversation reads like a document
+  // instead of one endless row.
+  if (state.layoutMode === 'serpentine') {
+    const ordered = [...cards].sort((left, right) => {
+      const laneDelta = (laneByThread.get(left.dshThreadId) ?? 0) - (laneByThread.get(right.dshThreadId) ?? 0)
+      return laneDelta !== 0 ? laneDelta : left.turnIndex - right.turnIndex
+    })
+    const width = canvasViewportWidth()
+    const margin = 24
+    const gapX = 28
+    const columns = Math.max(1, Math.floor((width - margin * 2 + gapX) / (CARD_WIDTH + gapX)))
+    ordered.forEach((card, index) => {
+      const row = Math.floor(index / columns)
+      const column = index % columns
+      // Odd rows run right-to-left so the eye can follow the turn into the next row.
+      const visualColumn = row % 2 === 0 ? column : columns - 1 - column
+      card.naturalPosition = {
+        x: Math.round(margin + visualColumn * (CARD_WIDTH + gapX)),
+        // placeConversationCards clamps every y to 82; starting the grid there
+        // keeps row 0 unclamped, otherwise each row collides with the one above.
+        y: Math.round(82 + row * (CARD_HEIGHT + CARD_GAP_Y)),
+      }
+      if (!card.positionLocked) card.position = card.naturalPosition
+    })
+    return placeConversationCards(cards)
+  }
+
+  const horizontal = state.layoutMode !== 'vertical'
   const byId = new Map(cards.map(card => [card.id, card]))
   const positioned = new Map()
   const positionFor = card => {
@@ -1007,8 +1099,10 @@ function layoutConversationGraph(cards, threads) {
     let parentPosition = current === undefined ? undefined : positioned.get(current.id)
     while (chain.length > 0) {
       const next = chain.pop()
-      const position = { x: parentPosition === undefined ? 86 : parentPosition.x + 365,
-        y: 82 + (laneByThread.get(next.dshThreadId) ?? 0) * (CARD_HEIGHT + CARD_GAP_Y) }
+      const lane = laneByThread.get(next.dshThreadId) ?? 0
+      const position = horizontal
+        ? { x: parentPosition === undefined ? 86 : parentPosition.x + 365, y: 82 + lane * (CARD_HEIGHT + CARD_GAP_Y) }
+        : { x: 86 + lane * (CARD_WIDTH + CARD_GAP_X), y: parentPosition === undefined ? 82 : parentPosition.y + CARD_HEIGHT + CARD_GAP_Y }
       positioned.set(next.id, position)
       parentPosition = position
     }
@@ -1950,7 +2044,8 @@ function draftPlacement(cards) {
     ? cards.filter(card => card.dshThreadId === draft.parentId).at(-1)
     : cards.find(card => card.id === draft.anchorId)
   if (parent === undefined) return null
-  return { parent, position: firstAvailableCardPosition({ x: parent.position.x + 365, y: parent.position.y }, cards.map(card => card.position)) }
+  const offset = state.layoutMode === 'horizontal' ? { x: 365, y: 0 } : { x: 0, y: CARD_HEIGHT + CARD_GAP_Y }
+  return { parent, position: firstAvailableCardPosition({ x: parent.position.x + offset.x, y: parent.position.y + offset.y }, cards.map(card => card.position)) }
 }
 
 function draftCard(cards) {
@@ -2231,6 +2326,17 @@ function canvasScopeControls(threads) {
   const canFocus = threads.some(thread => thread.id === state.activeId)
   return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示选中会话及其派生分支" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
 }
+function layoutSwitch() {
+  const options = [
+    ['vertical', '纵', '纵排：对话向下延伸，分支左右并排'],
+    ['horizontal', '横', '横排：对话向右延伸，分支上下分层'],
+    ['serpentine', '蛇', '蛇形：按窗口宽度折返排列'],
+  ]
+  const buttons = options.map(([value, label, title]) =>
+    `<button type="button" data-action="set-layout" data-layout="${value}" aria-pressed="${state.layoutMode === value}" title="${title}" aria-label="${title}">${label}</button>`).join('')
+  return `<div class="canvas-controls canvas-control-group canvas-layout-switch" role="group" aria-label="卡片排布">${buttons}</div>`
+}
+
 
 function canvasBottomControls() {
   return `<div class="canvas-bottom-controls" data-morph-key="canvas-bottom-controls">
@@ -2272,7 +2378,7 @@ function renderCanvas() {
   const focusedThread = threads.find(thread => thread.id === state.focusedThreadId)
   const focusLabel = focusedThread === undefined ? '' : `<div class="canvas-focus-label" title="${escapeHtml(threadListTitle(focusedThread))}"><strong>聚焦：${escapeHtml(threadListTitle(focusedThread))}</strong><span>含派生分支</span></div>`
   const focusEmpty = focusedThread !== undefined && cards.length === 0 ? '<div class="canvas-focus-empty">该会话及其分支还没有可显示的对话。</div>' : ''
-  const canvasTopControls = `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${canvasScopeControls(threads)}
+  const canvasTopControls = `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
     <button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button></div>`
   return `<section class="canvas-view" data-morph-key="canvas">${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${focusLabel}${focusEmpty}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div>${canvasBottomControls()}</section>`
 }
@@ -2525,12 +2631,6 @@ function render() {
   if (state.canvasNeedsCenter) {
     state.canvasNeedsCenter = false
     queueActiveCardFocus()
-  }
-  // Embedded in the dock the pane is much narrower than a page: the shipped
-  // 100% would show one card column, so frame the whole map once on arrival.
-  if (EMBEDDED && !state.embedFitted && (state.canvasCards?.length ?? 0) > 0) {
-    state.embedFitted = true
-    window.requestAnimationFrame(() => fitCanvasCards())
   }
   for (const [cardId, scrollTop] of cardScrollTops) {
     const answer = app.querySelector(`.thread-card[data-card-id="${CSS.escape(cardId)}"] .thread-answer`)
@@ -3467,6 +3567,7 @@ app.addEventListener('click', async event => {
   try {
     if (button.dataset.action === 'open-settings') { openSettings(); return }
     if (performCanvasAction(button.dataset.action)) return
+    if (button.dataset.action === 'set-layout') { setLayoutMode(button.dataset.layout); return }
     if (button.dataset.action === 'canvas-tool') { setCanvasTool(button.dataset.canvasTool); return }
     if (button.dataset.action === 'follow-selection') {
       const followup = selectionFollowup
@@ -3824,4 +3925,16 @@ async function pollProjection() {
 }
 void pollProjection().then(queueFirstUseSupportPrompt)
 window.setInterval(() => { void pollProjection() }, 1_000)
-window.addEventListener('resize', () => syncCanvasViewport({ immediate: true }))
+// Serpentine wraps at the pane width, so a resize has to re-flow the grid.
+let serpentineResizeTimer = 0
+window.addEventListener('resize', () => {
+  syncCanvasViewport({ immediate: true })
+  if (state.layoutMode !== 'serpentine') return
+  window.clearTimeout(serpentineResizeTimer)
+  serpentineResizeTimer = window.setTimeout(() => {
+    serpentineResizeTimer = 0
+    invalidateCanvasGraph()
+    state.canvasViewInitialized = false
+    render()
+  }, 160)
+})
