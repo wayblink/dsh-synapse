@@ -1027,7 +1027,10 @@ function initialCanvasCamera(cards) {
     const width = canvasViewportWidth()
     const zoom = serpentineMetrics(width).zoom
     state.zoom = zoom
-    return { x: Math.round((width - (right - left) * zoom) / 2 - left * zoom), y: Math.round(24 - top * zoom) }
+    // The dock renders a control row along the top; keep the first row of cards
+    // clear of it.
+    const topInset = EMBEDDED ? 56 : 24
+    return { x: Math.round((width - (right - left) * zoom) / 2 - left * zoom), y: Math.round(topInset - top * zoom) }
   }
   const draft = state.draft?.kind === 'new' ? { id: 'draft:new', position: { x: 86, y: 82 } } : draftPlacement(cards)
   // Focus the active conversation's latest turn, not its first: after many
@@ -2357,6 +2360,12 @@ function canvasScopeControls(threads) {
   const canFocus = threads.some(thread => thread.id === state.activeId)
   return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" title="显示当前工作区的所有会话" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示当前会话及其派生分支（默认）" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
 }
+function scopeToggle() {
+  const focused = state.focusedThreadId !== null
+  const label = focused ? '聚焦会话' : '全工作区'
+  return `<button type="button" class="canvas-scope-toggle" data-action="toggle-scope" aria-pressed="${focused}" title="切换显示范围（当前：${label}）" aria-label="切换显示范围，当前 ${label}">${label}</button>`
+}
+
 function layoutSwitch() {
   const options = [
     ['vertical', '纵', '纵排：对话向下延伸，分支左右并排'],
@@ -2369,20 +2378,33 @@ function layoutSwitch() {
 }
 
 
-function canvasBottomControls() {
-  return `<div class="canvas-bottom-controls" data-morph-key="canvas-bottom-controls">
-    <div class="canvas-controls canvas-control-group canvas-tool-controls" role="group" aria-label="画布工具">
+function canvasToolControls() {
+  return `<div class="canvas-controls canvas-control-group canvas-tool-controls" role="group" aria-label="画布工具">
       <button type="button" data-action="canvas-tool" data-canvas-tool="select" aria-pressed="${canvasTool === 'select'}" aria-label="选择与阅读" title="选择与阅读（V）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 2 10 6-4.5 1L7 13Z"/></svg></button>
       <button type="button" data-action="canvas-tool" data-canvas-tool="pan" aria-pressed="${canvasTool === 'pan'}" aria-label="平移画布" title="平移画布（H）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5.5 8V4a1 1 0 0 1 2 0v3M7.5 7V2.5a1 1 0 0 1 2 0V7M9.5 7V3.5a1 1 0 0 1 2 0V8M11.5 7a1 1 0 0 1 2 0v3c0 2.5-1.5 4-4 4h-1c-1.3 0-2.3-.7-3-1.7L2.7 9a1 1 0 0 1 1.5-1.3L5.5 9"/></svg></button>
-    </div>
-    <div class="canvas-controls canvas-control-group canvas-view-controls" role="group" aria-label="定位与缩放">
+    </div>`
+}
+
+function canvasViewControls() {
+  return `<div class="canvas-controls canvas-control-group canvas-view-controls" role="group" aria-label="定位与缩放">
       <button type="button" data-action="focus-active" title="居中选中卡片或当前会话（F）" aria-label="定位选中卡片或当前会话"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6"/></svg></button>
       <span class="canvas-control-divider" aria-hidden="true"></span>
       <button type="button" data-action="zoom-out" aria-label="缩小" title="缩小（−）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button>
       <button type="button" data-morph-key="canvas-zoom-menu" data-canvas-menu="zoom" class="canvas-zoom-label" title="缩放与适配" aria-label="缩放 ${Math.round(state.zoom * 100)}%，打开缩放与适配菜单" aria-haspopup="menu" aria-controls="synapse-canvas-zoom-menu" aria-expanded="${activeCanvasMenu?.kind === 'zoom'}"><span data-canvas-zoom-value>${Math.round(state.zoom * 100)}%</span><svg class="canvas-menu-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>
       <button type="button" data-action="zoom-in" aria-label="放大" title="放大（+）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
-    </div>
-  </div>`
+    </div>`
+}
+
+function canvasBottomControls() {
+  return `<div class="canvas-bottom-controls" data-morph-key="canvas-bottom-controls">${canvasToolControls()}${canvasViewControls()}</div>`
+}
+
+function canvasMoreButton() {
+  return `<button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button>`
+}
+
+function embeddedToolButtons() {
+  return `<div class="canvas-controls canvas-control-group embedded-tools"><button type="button" data-action="create-session" title="新会话" aria-label="新会话" ${state.draft !== null ? 'disabled' : ''}><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v6.5M4.75 8h6.5"/></svg></button><button type="button" data-action="open-settings" title="设置" aria-label="设置"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 2-.5 2a6 6 0 0 0-1.8 1L3.7 4.5l-2 3.4L3.2 9a7 7 0 0 0 0 2l-1.5 1.1 2 3.4 2-.5a6 6 0 0 0 1.8 1l.5 2h4l.5-2a6 6 0 0 0 1.8-1l2 .5 2-3.4-1.5-1.1a7 7 0 0 0 0-2l1.5-1.1-2-3.4-2 .5a6 6 0 0 0-1.8-1L12 2Z"/><circle cx="10" cy="10" r="2.5"/></svg></button></div>`
 }
 
 function renderCanvas() {
@@ -2409,9 +2431,15 @@ function renderCanvas() {
   const focusedThread = threads.find(thread => thread.id === state.focusedThreadId)
   const focusLabel = focusedThread === undefined ? '' : `<div class="canvas-focus-label" title="${escapeHtml(threadListTitle(focusedThread))}"><strong>聚焦：${escapeHtml(threadListTitle(focusedThread))}</strong><span>含派生分支</span></div>`
   const focusEmpty = focusedThread !== undefined && cards.length === 0 ? '<div class="canvas-focus-empty">该会话及其分支还没有可显示的对话。</div>' : ''
-  const canvasTopControls = `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
-    <button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button></div>`
-  return `<section class="canvas-view" data-morph-key="canvas">${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${focusLabel}${focusEmpty}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div>${canvasBottomControls()}</section>`
+  // Docked, every control lives in one top row: four floating corners made the
+  // pane look busy and the focus chip collided with the toolbar.
+  const dockedRow = EMBEDDED
+    ? `<div class="canvas-top-row" data-morph-key="canvas-top-row">${embeddedToolButtons()}${focusLabel}${scopeToggle()}${canvasScopeControls(threads)}${layoutSwitch()}<div class="canvas-controls">${canvasMoreButton()}</div>${canvasViewControls()}${canvasToolControls()}</div>`
+    : ''
+  const canvasTopControls = EMBEDDED ? '' : `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
+    ${canvasMoreButton()}</div>`
+  const bottomControls = EMBEDDED ? '' : canvasBottomControls()
+  return `<section class="canvas-view" data-morph-key="canvas">${dockedRow}${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${EMBEDDED ? '' : focusLabel}${focusEmpty}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div>${bottomControls}</section>`
 }
 
 function isProcessMessage(message) {
@@ -2629,11 +2657,6 @@ function render() {
   const selectedWorkspaceId = state.selectedDshWorkspaceId ?? workspace?.id
   const detailAvailable = currentThread() !== null
   const canvasTabs = EMBEDDED ? '' : `<nav class="canvas-tabs" aria-label="会话地图视图"><button class="${state.mode === 'canvas' ? 'active' : ''}" data-action="show-canvas">地图</button><button class="${state.mode === 'thread' ? 'active' : ''}" data-action="show-thread" data-thread="${state.activeId ?? ''}" ${detailAvailable ? '' : 'disabled'}>详情</button></nav>`
-  // Embedded in the dock the host owns the navigation surface, so the map's own
-  // sidebar (workspace picker, session tree, collapse toggle) is redundant. The
-  // two actions that have nowhere else to live — new session and settings —
-  // stay as a compact toolbar in the canvas corner.
-  const embeddedTools = EMBEDDED ? `<div class="embedded-tools"><button type="button" data-action="create-session" title="新会话" aria-label="新会话" ${state.draft !== null ? 'disabled' : ''}><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v6.5M4.75 8h6.5"/></svg></button><button type="button" data-action="open-settings" title="设置" aria-label="设置"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 2-.5 2a6 6 0 0 0-1.8 1L3.7 4.5l-2 3.4L3.2 9a7 7 0 0 0 0 2l-1.5 1.1 2 3.4 2-.5a6 6 0 0 0 1.8 1l.5 2h4l.5-2a6 6 0 0 0 1.8-1l2 .5 2-3.4-1.5-1.1a7 7 0 0 0 0-2l1.5-1.1-2-3.4-2 .5a6 6 0 0 0-1.8-1L12 2Z"/><circle cx="10" cy="10" r="2.5"/></svg></button></div>` : ''
   morphInto(app, `<main class="synapse-shell ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}${EMBEDDED ? ' embedded' : ''}">
     <aside class="sidebar">
       <div class="sidebar-brand-row"><div class="brand" aria-label="Synapse"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none"><path d="M9 10.5 16 7l7 3.5M9 10.5v8L16 22m0-15v15m7-11.5v8L16 22"/><circle cx="9" cy="10" r="2.5"/><circle cx="23" cy="10" r="2.5"/><circle cx="16" cy="23" r="2.5"/></svg><strong>Synapse</strong></div>${state.hostToggleVisible ? '' : `<button class="sidebar-toggle" type="button" data-action="toggle-host-sidebar" aria-label="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}" title="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.25"/><path d="M6 2v12"/></svg></button>`}</div>
@@ -2643,7 +2666,7 @@ function render() {
       <nav class="thread-tree">${threads.map(thread => `<button class="tree-row ${thread.id === state.activeId ? 'active' : ''}" data-action="select-thread" data-thread="${thread.id}" style="--thread-color:#374151"><span class="tree-dot"></span><span>${escapeHtml(threadListTitle(thread))}</span>${thread.parentId === null ? '' : '<i>分支</i>'}</button>`).join('') || '<p class="tree-empty">暂未同步会话</p>'}</nav>
       <footer class="sidebar-footer">${settingsButton()}</footer>
     </aside>
-    <header class="topbar" aria-hidden="true"></header><section class="main-stage">${state.error ? `<div class="status-message" role="alert"><span>${escapeHtml(state.error)}</span><button data-action="dismiss-error" aria-label="关闭" title="关闭">×</button></div>` : ''}${embeddedTools}${canvasTabs}${view}${selectionFollowupButton()}</section>
+    <header class="topbar" aria-hidden="true"></header><section class="main-stage">${state.error ? `<div class="status-message" role="alert"><span>${escapeHtml(state.error)}</span><button data-action="dismiss-error" aria-label="关闭" title="关闭">×</button></div>` : ''}${canvasTabs}${view}${selectionFollowupButton()}</section>
   </main>`)
   syncSelectControls(app)
   syncCanvasMenus()
@@ -3608,6 +3631,14 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'open-settings') { openSettings(); return }
     if (performCanvasAction(button.dataset.action)) return
     if (button.dataset.action === 'set-layout') { setLayoutMode(button.dataset.layout); return }
+    if (button.dataset.action === 'toggle-scope') {
+      const workspaceScope = state.scopeMode === 'conversation'
+      if (state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
+      state.scopeMode = workspaceScope ? 'workspace' : 'conversation'
+      persistScopeMode(state.scopeMode)
+      if (setCanvasFocus(workspaceScope ? null : state.activeId)) render()
+      return
+    }
     if (button.dataset.action === 'canvas-tool') { setCanvasTool(button.dataset.canvasTool); return }
     if (button.dataset.action === 'follow-selection') {
       const followup = selectionFollowup

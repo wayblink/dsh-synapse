@@ -715,16 +715,38 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 /* The topbar is display:none in the dock, so the main stage must name its cell:
    auto-placement would otherwise take the collapsed 0-height first row. */
 .synapse-shell.embedded > .main-stage { grid-column: 1; grid-row: 2; }
+/* Docked: one top row owns every control, so no floating corner can collide.
+   It scrolls horizontally on a narrow pane instead of overlapping or wrapping. */
+.canvas-top-row { position: absolute; z-index: 80; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.canvas-top-row::-webkit-scrollbar { display: none; }
+.canvas-top-row > * { flex: none; }
+.canvas-top-row .canvas-focus-label { position: static; top: auto; left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; gap: 0; padding: 6px 8px; }
+.canvas-top-row .canvas-focus-label span { display: none; }
+.canvas-top-row .canvas-controls { box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+.canvas-top-row .canvas-controls button { min-width: 30px; height: 30px; min-height: 30px; padding: 0 6px; }
+.canvas-top-row .canvas-layout-switch button { min-width: 26px; padding: 0 5px; }
+/* Fitting one row on a narrow dock: drop the secondary groups before letting
+   the row scroll, so no control ever sits off-screen unnoticed. */
+.canvas-top-row .canvas-scope-toggle { display: none; }
+@container (max-width: 700px) {
+  /* The two-button scope group costs ~150px; one toggle showing the current
+     state fits a narrow dock. */
+  .canvas-top-row .canvas-scope-toggle { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--select-border); border-radius: 8px; background: var(--select-surface); padding: 0 9px; color: var(--select-text); font-size: 12px; cursor: pointer; }
+  .canvas-top-row .canvas-scope-controls { display: none; }
+}
+@container (max-width: 700px) { .canvas-top-row .canvas-tool-controls { display: none; } }
+@container (max-width: 560px) {
+  .canvas-top-row .canvas-view-controls [data-action="zoom-in"],
+  .canvas-top-row .canvas-view-controls [data-action="zoom-out"],
+  .canvas-top-row .canvas-control-divider { display: none; }
+}
+@container (max-width: 560px) { .canvas-top-row .canvas-focus-label { display: none; } }
 /* New session and settings have no sidebar to live in when docked. */
-.embedded-tools { position: absolute; z-index: 70; top: 10px; left: 10px; display: flex; gap: 6px; }
+.embedded-tools { gap: 4px; }
 .embedded-tools button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--select-border); border-radius: 9px; background: var(--select-surface); padding: 0; color: #4b5563; cursor: pointer; }
 .embedded-tools button:hover { background: var(--select-hover); color: #111827; }
 .embedded-tools button:disabled { opacity: .45; cursor: default; }
 .embedded-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.synapse-shell.embedded .canvas-focus-label { top: 52px; }
-.synapse-shell.embedded .canvas-top-controls { top: 10px; right: 10px; }
-.synapse-shell.embedded .canvas-bottom-controls { right: 10px; bottom: 10px; left: 10px; }
-.synapse-shell.embedded .canvas-focus-label { top: 10px; left: 10px; max-width: calc(100% - 20px); }
 .synapse-shell.embedded .card-inspector { display: none; }
 /* The canvas grid is computed from CARD_WIDTH (310px). The narrow-page rule
    above shrinks cards to 280px, which would leave a gap in the width-fitted
