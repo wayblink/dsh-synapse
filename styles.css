@@ -787,3 +787,25 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
    above shrinks cards to 280px, which would leave a gap in the width-fitted
    serpentine arrangement, so the dock keeps the layout width. */
 .synapse-shell.embedded .thread-card { width: 310px; }
+
+/* Selected card: the old shadow-only cue was too easy to miss on a dense map.
+   Use a tinted surface, accent border and a solid left rail so the reader can
+   always see which card Locate will return to. */
+.thread-card.selected {
+  z-index: 5;
+  border-color: var(--canvas-control-accent);
+  background: color-mix(in srgb, var(--canvas-control-tint) 55%, var(--select-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--canvas-control-accent) 22%, transparent), 0 8px 20px rgba(33, 48, 67, .16);
+  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+.thread-card.selected::before {
+  position: absolute; z-index: 6; top: -1px; bottom: -1px; left: -1px;
+  width: 4px; border-radius: 7px 0 0 7px; background: var(--canvas-control-accent);
+  content: ''; pointer-events: none;
+}
+.thread-card.selected .thread-title { color: var(--canvas-control-accent); }
+[data-theme="dark"] .thread-card.selected {
+  border-color: var(--canvas-control-accent);
+  background: color-mix(in srgb, var(--canvas-control-tint) 62%, var(--select-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--canvas-control-accent) 26%, transparent), 0 8px 20px rgba(0, 0, 0, .48);
+}
