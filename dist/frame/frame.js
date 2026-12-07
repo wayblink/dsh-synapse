@@ -3521,7 +3521,7 @@ function renderHostCanvas() {
   const single = cards.length === 1 ? '<div class="host-single-hint">继续追问，分支会出现在这里</div>' : ''
   const list = state.hostListMode
     ? `<section class="host-list-view" aria-label="会话分支列表">${HostData.renderHostList(cards, state.hostSnapshot, state.collapsedCardIds)}</section>`
-    : `<section class="canvas-view host-canvas-view" data-morph-key="canvas">${hostToolbar()}<div class="canvas-viewport" data-testid="map-canvas" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></div></div></div>${hostMinimap()}${empty}${single}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div></section>`
+    : `<section class="canvas-view host-canvas-view" data-morph-key="canvas">${hostToolbar()}<div class="canvas-viewport" data-testid="map-canvas" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></div></div></div>${hostMinimap()}${empty}${single}</section>`
   const listToolbar = state.hostListMode ? hostToolbar() : ''
   return `${listToolbar}${list}`
 }
@@ -3771,7 +3771,6 @@ function planCanvasRegion() {
     ...['left', 'right', 'top', 'bottom'].map(side => Math.floor(bounds[side] / 128))].join('|')
   if (regionView?.planKey === planKey && regionDirtyCards.size === 0) {
     hydrateBodies()
-    updateRegionStatus()
     return
   }
   window.clearTimeout(regionWorkTimer)
@@ -3817,7 +3816,6 @@ function planCanvasRegion() {
   }
   refreshRegionConnectors()
   hydrateBodies()
-  updateRegionStatus()
   regionWorkTimer = window.setTimeout(() => mountRegionBatch(generation), 0)
 }
 
@@ -3860,7 +3858,6 @@ function mountRegionBatch(generation) {
     regionDirtyCards.delete(id)
     count++
   }
-  updateRegionStatus()
   if (regionView.queue.length > 0) regionWorkTimer = window.setTimeout(() => mountRegionBatch(generation), 16)
 }
 
@@ -3898,36 +3895,6 @@ function refreshRegionConnectors() {
   template.innerHTML = `<svg>${links.join('')}</svg>`
   morphChildren(svg, template.content.firstElementChild)
   cacheCardConnectors()
-}
-
-function updateRegionStatus() {
-  const status = document.querySelector('.region-status')
-  if (!status || !regionView) return
-  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
-    const limited = regionView.total > regionView.cards.length
-    status.hidden = !limited && !regionView.overview
-    status.classList.toggle('is-loading', false)
-    status.querySelector('span').textContent = limited ? `当前区域显示 ${regionView.cards.length} 张卡片，请放大查看` : '概览模式'
-    status.querySelector('button').hidden = true
-    return
-  }
-  let pending = 0
-  let unavailable = 0
-  for (const entry of bodyLoader.wanted.values()) {
-    if (entry.priority === 2 || bodyCache.get(entry.threadId, entry.seq, entry.revision) !== undefined) continue
-    if (bodyLoader.unavailable(entry.threadId, entry.seq, entry.revision)) unavailable++
-    else pending++
-  }
-  const mounting = regionView.queue.length
-  const limited = regionView.total > regionView.cards.length
-  const loading = mounting > 0 || pending > 0
-  status.hidden = !loading && !unavailable && !limited && !regionView.overview
-  status.classList.toggle('is-loading', loading)
-  status.querySelector('span').textContent = loading ? `正在加载此区域 · ${mounting ? `${mounting} 张卡片` : `${pending} 条正文`}`
-    : unavailable ? '部分正文暂未加载，当前显示预览'
-      : limited ? `当前区域显示 ${regionView.cards.length} 张卡片，请放大查看`
-        : '概览模式 · 点击卡片查看完整回答'
-  status.querySelector('button').hidden = unavailable === 0
 }
 
 function syncCanvasDraft() {
@@ -4034,7 +4001,7 @@ function renderCanvas() {
   const canvasTopControls = EMBEDDED ? '' : `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
     ${canvasMoreButton()}</div>`
   const bottomControls = EMBEDDED ? '' : canvasBottomControls()
-  return `<section class="canvas-view" data-morph-key="canvas">${dockedRow}${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${EMBEDDED ? '' : focusLabel}${focusEmpty}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div>${bottomControls}</section>`
+  return `<section class="canvas-view" data-morph-key="canvas">${dockedRow}${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${EMBEDDED ? '' : focusLabel}${focusEmpty}${bottomControls}</section>`
 }
 
 function isProcessMessage(message) {
@@ -4369,7 +4336,6 @@ function refreshLoadedBodies(entries = []) {
     inspectorBodyTimer = window.setTimeout(() => { inspectorBodyTimer = 0; refreshCardInspector() }, 100)
   }
   if (regionDirtyCards.size > 0) syncCanvasViewport()
-  updateRegionStatus()
 }
 
 function refreshCardInspector() {
@@ -5318,7 +5284,6 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'retry-bodies') {
       bodyLoader.retry()
       refreshCardInspector()
-      updateRegionStatus()
       return
     }
     if (button.dataset.action === 'toggle-host-sidebar') { post('synapse:toggle-host-sidebar'); return }

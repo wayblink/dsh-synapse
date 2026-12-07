@@ -217,8 +217,6 @@ button, select, textarea { font: inherit; }
 .host-empty { position: absolute; inset: 56px 20px 40px; display: grid; place-items: center; padding: 24px; color: var(--map-text-secondary); font-size: 13px; text-align: center; pointer-events: none; }
 .host-empty strong { max-width: 280px; font-weight: 500; line-height: 1.7; }
 .host-single-hint { position: absolute; right: 16px; bottom: 18px; left: 16px; color: var(--map-text-muted); font-size: 11px; text-align: center; pointer-events: none; }
-.host-shell .region-status { border-color: var(--map-border); background: var(--map-panel); color: var(--map-text-secondary); box-shadow: none; }
-.host-shell .region-status i { border-color: var(--map-accent-soft); border-top-color: var(--map-accent); }
 .host-shell .status-message.host-error { border-color: var(--map-danger); background: var(--map-panel); color: var(--map-danger); box-shadow: none; }
 .host-shell .settings-dialog { background: var(--map-panel); color: var(--map-text); box-shadow: none; }
 .host-shell .settings-head,
