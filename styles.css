@@ -710,11 +710,18 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 
 /* Embedded in the right Sidebar (?embed=1): the dock draws the chrome, so the
    page gives that space to the canvas and keeps only its own sidebar rail. */
-.synapse-shell.embedded { grid-template-rows: 0 minmax(0, 1fr); }
-.synapse-shell.embedded > .topbar { display: none; }
-/* The topbar is display:none in the dock, so the main stage must name its row:
+.synapse-shell.embedded { grid-template-columns: minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); }
+.synapse-shell.embedded > .topbar, .synapse-shell.embedded > .sidebar { display: none; }
+/* The topbar is display:none in the dock, so the main stage must name its cell:
    auto-placement would otherwise take the collapsed 0-height first row. */
-.synapse-shell.embedded > .main-stage { grid-row: 2; }
+.synapse-shell.embedded > .main-stage { grid-column: 1; grid-row: 2; }
+/* New session and settings have no sidebar to live in when docked. */
+.embedded-tools { position: absolute; z-index: 70; top: 10px; left: 10px; display: flex; gap: 6px; }
+.embedded-tools button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--select-border); border-radius: 9px; background: var(--select-surface); padding: 0; color: #4b5563; cursor: pointer; }
+.embedded-tools button:hover { background: var(--select-hover); color: #111827; }
+.embedded-tools button:disabled { opacity: .45; cursor: default; }
+.embedded-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.synapse-shell.embedded .canvas-focus-label { top: 52px; }
 .synapse-shell.embedded .canvas-top-controls { top: 10px; right: 10px; }
 .synapse-shell.embedded .canvas-bottom-controls { right: 10px; bottom: 10px; left: 10px; }
 .synapse-shell.embedded .canvas-focus-label { top: 10px; left: 10px; max-width: calc(100% - 20px); }
