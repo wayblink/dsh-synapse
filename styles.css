@@ -712,6 +712,9 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
    page gives that space to the canvas and keeps only its own sidebar rail. */
 .synapse-shell.embedded { grid-template-rows: 0 minmax(0, 1fr); }
 .synapse-shell.embedded > .topbar { display: none; }
+/* The topbar is display:none in the dock, so the main stage must name its row:
+   auto-placement would otherwise take the collapsed 0-height first row. */
+.synapse-shell.embedded > .main-stage { grid-row: 2; }
 .synapse-shell.embedded .canvas-top-controls { top: 10px; right: 10px; }
 .synapse-shell.embedded .canvas-bottom-controls { right: 10px; bottom: 10px; left: 10px; }
 .synapse-shell.embedded .canvas-focus-label { top: 10px; left: 10px; max-width: calc(100% - 20px); }
