@@ -7,6 +7,7 @@ import {
   SESSION_MAP_PROTOCOL_VERSION,
   HostCardAdapter,
   HostFrameBridge,
+  hostMainTrunk,
   hostMinimapGeometry,
   hostMinimapWorldPoint,
   hostScopedCards,
@@ -147,6 +148,61 @@ test('standard and side cards use their own fixed dimensions in every layout', (
       assert.equal(byId.get('turn:2').position.y, byId.get('turn:1').position.y + 220 + 42)
     }
   }
+})
+
+test('the longest root-to-leaf chain becomes the trunk and branches fan out on both sides', () => {
+  // deep1 is declared after two earlier branches: the trunk must still run
+  // through it, and neither branch may inherit the main line's lane.
+  const cards = [
+    card('r'),
+    card('b1', { parentId: 'r' }),
+    card('b2', { parentId: 'r' }),
+    card('deep1', { parentId: 'r', kind: 'followup' }),
+    card('deep2', { parentId: 'deep1', kind: 'followup' }),
+  ]
+  const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
+  assert.deepEqual(hostMainTrunk(adapted), ['r', 'deep1', 'deep2'])
+  layoutHostCards(adapted, { mode: 'vertical', viewportWidth: 400, positions: new Map() })
+  const position = id => adapted.find(item => item.id === id).position
+  assert.deepEqual(position('r'), { x: 412, y: 82 })
+  assert.deepEqual(position('deep1'), { x: 412, y: 344 })
+  assert.deepEqual(position('deep2'), { x: 412, y: 606 })
+  // +1 lane on the right, -1 on the left; the trunk stays on the middle axis.
+  assert.deepEqual(position('b1'), { x: 738, y: 344 })
+  assert.deepEqual(position('b2'), { x: 86, y: 344 })
+  assert.equal(position('b1').x - position('r').x, position('r').x - position('b2').x)
+})
+
+test('horizontal mode keeps the trunk on the central axis and fans branches above and below', () => {
+  const cards = [
+    card('r'),
+    card('b1', { parentId: 'r' }),
+    card('b2', { parentId: 'r' }),
+    card('deep1', { parentId: 'r', kind: 'followup' }),
+    card('deep2', { parentId: 'deep1', kind: 'followup' }),
+  ]
+  const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
+  layoutHostCards(adapted, { mode: 'horizontal', viewportWidth: 400, positions: new Map() })
+  const position = id => adapted.find(item => item.id === id).position
+  assert.deepEqual(position('r'), { x: 86, y: 344 })
+  assert.deepEqual(position('deep1'), { x: 412, y: 344 })
+  assert.deepEqual(position('deep2'), { x: 738, y: 344 })
+  assert.deepEqual(position('b1'), { x: 412, y: 606 })
+  assert.deepEqual(position('b2'), { x: 412, y: 82 })
+})
+
+test('serpentine lays the trunk out before any branch', () => {
+  const cards = [
+    card('r'),
+    card('b1', { parentId: 'r' }),
+    card('b2', { parentId: 'r' }),
+    card('deep1', { parentId: 'r', kind: 'followup' }),
+    card('deep2', { parentId: 'deep1', kind: 'followup' }),
+  ]
+  const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
+  layoutHostCards(adapted, { mode: 'serpentine', viewportWidth: 340, positions: new Map() })
+  const position = id => adapted.find(item => item.id === id).position
+  assert.deepEqual(['r', 'deep1', 'deep2', 'b1', 'b2'].map(id => position(id).y), [82, 344, 606, 868, 1130])
 })
 
 test('manual positions are keyed by stable card id and survive a complete snapshot replacement', () => {

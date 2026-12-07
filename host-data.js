@@ -162,6 +162,42 @@ function readPosition(positions, id) {
   return isRecord(positions) && !UNSAFE_KEYS.has(id) ? positions[id] : undefined
 }
 
+/**
+ * The conversation's main line: the longest root-to-leaf chain.
+ *
+ * A branch is a detour from that line, so the layout draws the trunk as the
+ * central axis and fans the branches out on both sides. Ties keep the earlier
+ * card in snapshot order, which makes the axis stable across reloads.
+ */
+export function hostMainTrunk(cards) {
+  if (!Array.isArray(cards) || cards.length === 0) return []
+  const byId = new Map(cards.map(card => [card.id, card]))
+  const depth = new Map()
+  const depthOf = (card, seen = new Set()) => {
+    if (depth.has(card.id)) return depth.get(card.id)
+    if (seen.has(card.id)) return 0
+    seen.add(card.id)
+    const parent = card.parentId === null ? undefined : byId.get(card.parentId)
+    const value = parent === undefined ? 0 : depthOf(parent, seen) + 1
+    depth.set(card.id, value)
+    return value
+  }
+  for (const card of cards) depthOf(card)
+  let deepest = cards[0]
+  for (const card of cards) {
+    if (depth.get(card.id) > depth.get(deepest.id)) deepest = card
+  }
+  const trunk = []
+  const seen = new Set()
+  let cursor = deepest
+  while (cursor !== undefined && !seen.has(cursor.id)) {
+    seen.add(cursor.id)
+    trunk.unshift(cursor.id)
+    cursor = cursor.parentId === null ? undefined : byId.get(cursor.parentId)
+  }
+  return trunk
+}
+
 export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800, positions } = {}) {
   if (!Array.isArray(cards) || cards.length === 0) return cards ?? []
   const layoutMode = LAYOUT_MODES.has(mode) ? mode : 'vertical'
@@ -176,31 +212,56 @@ export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800,
     }
   }
 
-  // Pre-order gives a stable reading order. The first child continues its
-  // parent's lane; siblings start new lanes. Cycles are promoted to roots.
-  const ordered = []
-  const visited = new Set()
-  const laneByCard = new Map()
-  let nextLane = 0
-  const visit = rootId => {
-    const stack = [{ id: rootId, lane: nextLane++ }]
+  // The trunk keeps lane 0; branches alternate right/left (+1, -1, +2, …).
+  // Inside a branch the first child continues that branch's line, and further
+  // children open new lines, so a detour stays readable in one column.
+  const trunkIds = hostMainTrunk(cards)
+  const trunk = trunkIds.map(id => byId.get(id)).filter(Boolean)
+  const laneByCard = new Map(trunkIds.map(id => [id, 0]))
+  let side = 0
+  const nextSideLane = () => {
+    const magnitude = Math.floor(side / 2) + 1
+    const lane = side % 2 === 0 ? magnitude : -magnitude
+    side += 1
+    return lane
+  }
+  const assign = startId => {
+    const stack = [startId]
     while (stack.length > 0) {
-      const current = stack.pop()
-      if (visited.has(current.id)) continue
-      visited.add(current.id)
-      laneByCard.set(current.id, current.lane)
-      ordered.push(byId.get(current.id))
-      const childIds = children.get(current.id) ?? []
-      for (let index = childIds.length - 1; index >= 0; index--) {
-        stack.push({ id: childIds[index], lane: index === 0 ? current.lane : nextLane++ })
+      const id = stack.pop()
+      const lane = laneByCard.get(id) ?? 0
+      // A branch continues its parent's line, but a branch off the trunk must
+      // never inherit lane 0 — that is where the main line lives.
+      let continued = false
+      for (const childId of children.get(id) ?? []) {
+        if (!laneByCard.has(childId)) {
+          laneByCard.set(childId, !continued && lane !== 0 ? lane : nextSideLane())
+          continued = true
+        }
+        stack.push(childId)
       }
     }
   }
-  for (const rootId of roots) visit(rootId)
-  for (const card of cards) if (!visited.has(card.id)) visit(card.id)
+  for (const rootId of roots) {
+    if (!laneByCard.has(rootId)) laneByCard.set(rootId, nextSideLane())
+    assign(rootId)
+  }
+  for (const card of cards) if (!laneByCard.has(card.id)) laneByCard.set(card.id, nextSideLane())
+
+  // Reading order for the serpentine grid starts at the main line.
+  const ordered = [...trunk]
+  for (const card of cards) if (!trunkIds.includes(card.id)) ordered.push(card)
 
   const maxWidth = Math.max(...cards.map(card => card.width ?? HOST_CARD_SIZES.standard.width))
   const maxHeight = Math.max(...cards.map(card => card.height ?? HOST_CARD_SIZES.standard.height))
+  const lanes = [0, ...laneByCard.values()]
+  const stepX = maxWidth + CARD_GAP_X
+  const stepY = maxHeight + CARD_GAP_Y
+  // Symmetric extent: the trunk sits halfway between the widest left and
+  // right branches, so it lands on the middle axis of the painted graph.
+  const extent = Math.max(-Math.min(...lanes), Math.max(...lanes))
+  const axisX = CARD_MARGIN_X + extent * stepX
+  const axisY = CARD_MARGIN_Y + extent * stepY
   if (layoutMode === 'serpentine') {
     const width = finite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 800
     const margin = 24
@@ -233,10 +294,10 @@ export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800,
         const position = layoutMode === 'horizontal'
           ? {
             x: parentPosition === undefined ? CARD_MARGIN_X : parentPosition.x + (parentPosition.width ?? maxWidth) + CARD_GAP_X,
-            y: CARD_MARGIN_Y + lane * (maxHeight + CARD_GAP_Y),
+            y: axisY + lane * (maxHeight + CARD_GAP_Y),
           }
           : {
-            x: CARD_MARGIN_X + lane * (maxWidth + CARD_GAP_X),
+            x: axisX + lane * (maxWidth + CARD_GAP_X),
             y: parentPosition === undefined ? CARD_MARGIN_Y : parentPosition.y + (parentPosition.height ?? maxHeight) + CARD_GAP_Y,
           }
         positioned.set(next.id, { ...position, width: next.width ?? maxWidth, height: next.height ?? maxHeight })
@@ -762,6 +823,7 @@ globalThis.HostData = {
   HostCardAdapter,
   HostFrameBridge,
   layoutHostCards,
+  hostMainTrunk,
   hostScopedCards,
   hostMinimapGeometry,
   hostMinimapWorldPoint,
