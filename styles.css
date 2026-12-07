@@ -758,6 +758,7 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 .canvas-top-row .canvas-layout-switch button { width: 28px; min-width: 28px; padding: 0; }
 .canvas-top-row .canvas-layout-switch button[aria-pressed="true"] { background: var(--select-surface); color: var(--canvas-control-accent); box-shadow: 0 1px 3px rgba(15, 23, 42, .1); }
 .canvas-top-row .canvas-view-controls { gap: 0; }
+.canvas-top-row .canvas-locate-button { gap: 4px; padding: 0 8px; }
 .canvas-top-row .canvas-zoom-label { min-width: 58px; padding: 0 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .canvas-top-row .canvas-control-divider { height: 16px; margin: 0 2px; }
 .canvas-top-row .canvas-more-button { display: inline-flex; width: 30px; min-width: 30px; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; }

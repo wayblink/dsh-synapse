@@ -15,7 +15,7 @@ function toolbarContext(state = {}) {
   const calls = { persisted: [], focused: [], rendered: 0, errors: [], settings: 0 }
   const context = vm.createContext({
     state: {
-      layoutMode: 'serpentine', scopeMode: 'conversation', focusedThreadId: 'thread-a', activeId: 'thread-a',
+      zoom: 1, layoutMode: 'serpentine', scopeMode: 'conversation', focusedThreadId: 'thread-a', activeId: 'thread-a',
       workspace: { title: 'airflow', threads: [{ id: 'thread-a' }] }, draft: null, canvasCards: [], selectedCardId: null,
       ...state,
     },
@@ -79,6 +79,13 @@ test('the scope control is a compact menu that names the current scope', () => {
   const workspace = context.scopeMenuButton()
   assert.match(workspace, /显示范围：整个工作区/)
   assert.match(workspace, /整个工作区/)
+})
+
+test('locate is labelled in text so it cannot be mistaken for the select cursor', () => {
+  const { context } = toolbarContext()
+  const controls = context.canvasViewControls()
+  assert.match(controls, /data-action="focus-active"/)
+  assert.match(controls, /<span>定位<\/span>/)
 })
 
 test('the context label is plain ellipsized text, not another boxed control', () => {
