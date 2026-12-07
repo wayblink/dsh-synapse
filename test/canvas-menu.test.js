@@ -45,6 +45,7 @@ function harness(kind = 'zoom') {
     closest(selector) { return selector === '[data-canvas-menu-item]' && this.dataset.canvasMenuItem !== undefined ? this : null }
     remove() { this.isConnected = false }
     set innerHTML(html) {
+      this._innerHTML = html
       this.items = [...html.matchAll(/<button\b([^>]*)>/g)].map(match => {
         const item = new HTMLButtonElement()
         item.dataset.canvasMenuItem = /data-canvas-menu-item="(\d+)"/.exec(match[1])[1]
@@ -68,8 +69,9 @@ function harness(kind = 'zoom') {
   const context = vm.createContext({
     document, window, Element, HTMLButtonElement, AbortController,
     escapeHtml: value => String(value),
-    state: { mode: 'canvas', zoom: .6, workspace: { id: 'a' }, focusedThreadId: null,
-      selectedCardId: null, canvasCards: [{ id: 'card-a' }], canvasCardsById: new Map([['card-a', {}]]) },
+    state: { mode: 'canvas', zoom: .6, workspace: { id: 'a', threads: [{ id: 'thread-a' }] }, focusedThreadId: null,
+      activeId: 'thread-a', scopeMode: 'conversation', selectedCardId: null,
+      canvasCards: [{ id: 'card-a' }], canvasCardsById: new Map([['card-a', {}]]) },
     closeSelectMenu() {},
     zoomCanvasAtCenter: delta => calls.push(['zoom', delta]),
     fitCanvasCards: selected => calls.push(['fit', Boolean(selected)]),
@@ -149,8 +151,27 @@ test('outside pointerdown closes the menu without taking focus back', () => {
   assert.equal(menu.isConnected, false)
   assert.equal(h.document.activeElement, focused)
   h.open()
-  h.choose(0)
+  h.choose(1)
   assert.deepEqual(h.calls, [['positions'], ['camera'], ['render']])
+})
+
+test('scope menu renders radio items and checks the active scope', () => {
+  const h = harness('scope')
+  h.context.state.focusedThreadId = 'thread-a'
+  h.open()
+  assert.equal(h.document.menu.items.length, 2)
+  assert.match(h.document.menu._innerHTML, /role="menuitemradio"/)
+  assert.match(h.document.menu._innerHTML, /aria-checked="true"/)
+  assert.match(h.document.menu._innerHTML, /当前会话/)
+  assert.match(h.document.menu._innerHTML, /整个工作区/)
+})
+
+test('overflow menu renders its separator and keeps settings reachable', () => {
+  const h = harness('more')
+  h.open()
+  assert.equal(h.document.menu.items.length, 4)
+  assert.match(h.document.menu._innerHTML, /class="canvas-menu-separator"/)
+  assert.match(h.document.menu._innerHTML, /地图设置/)
 })
 
 test('zoom label updates preserve the menu arrow and announce the new value', () => {

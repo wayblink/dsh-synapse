@@ -94,41 +94,33 @@ Open the map from the map icon in the conversation header (or the **Session Map*
 
 1. Select a working directory in DSH or open an existing session.
 2. Send at least one message so the session enters workspace history.
-3. Open the map from the conversation header icon or the **Session Map** guide card; the right column pushes in and the native conversation stays on the left. The docked map drops its own session sidebar: only New Session and Settings remain, in the top-left corner, while the host sidebar owns workspace and session navigation.
+3. Open the map from the conversation header icon or the **Session Map** guide card; the right column pushes in and the native conversation stays on the left. The docked map drops its own session sidebar; the host sidebar owns workspace and session navigation.
 4. Click any card: the conversation switches to that session and scrolls to the turn. A turn outside the loaded window is paged back before scrolling.
 5. Use **Branch** on a completed answer to preserve an alternative path.
 6. Drag the column edge to resize, or use the panel control for fullscreen. Collapse the column to return to plain chat.
 
 The canvas supports:
 
-- Three arrangements — vertical (default: turns run downward, branches sit side by side), horizontal (turns run rightward, branches stack), and serpentine (cards wrap at the pane width and scale to fill it) — switched from the 纵 / 横 / 蛇 control at the canvas top right.
+- Three arrangements — vertical (default: turns run downward, branches sit side by side), horizontal (turns run rightward, branches stack), and serpentine (cards wrap at the pane width and scale to fill it) — switched from the layout icons in the top toolbar.
 - Panning and zooming up to 4×.
 - Dragging cards with persisted positions.
 - Expanding or collapsing descendant conversation subtrees.
-- The map opens scoped to the current conversation and its derived branches; the Workspace button widens it to every session in the workspace, and the choice is remembered.
-- Showing only the selected session and its derived branches while keeping the current camera and zoom.
+- The map opens scoped to the current conversation and its derived branches; the scope menu widens it to every session in the workspace, and the choice is remembered.
 - One-click centering on the current session.
 - Smooth card scrolling and Markdown table rendering.
 - Folding tool calls and results into the related assistant answer by `callId`.
 
 ### Session focus and subtree folding
 
-The map starts in **全工作区 (Entire workspace)** mode. Select a session in the sidebar and click **聚焦会话 (Focus session)** to show every turn of that session and its recursively derived branches. The sidebar still lists all sessions. Selecting another sidebar session changes the focus root; selecting a child session includes that child and its descendants, excluding its parent and siblings.
+The map starts scoped to the **current conversation** and its recursively derived branches. The scope menu in the top toolbar switches between Current conversation and Entire workspace. Selecting another session changes the focus root; selecting a child session includes that child and its descendants, excluding its parent and siblings.
 
-Clicking a branch card activates its DSH session and opens its details while keeping the existing focus scope. Switching between Entire workspace and Focus session only changes card and connector visibility. It keeps the current camera, zoom and card coordinates, including any pan or zoom changes made while focused. Use **定位 (Locate)** separately when you want to center the current session.
+Clicking a card activates its DSH session and locates the turn in the native conversation while keeping the existing focus scope. Switching scope only changes card and connector visibility; it keeps the current camera, zoom and card coordinates. Use **定位 (Locate)** separately when you want to center the current session.
 
 A card's **−** button hides every descendant, including children that are already folded, while keeping the card itself visible. Its **+** button expands the subtree again, preserving each child's own fold state and manually dragged position.
 
-The **Dialogue / Session Map** switch can be moved too:
-
-- Drag it by the six-dot grip on its left edge; the position is remembered per browser.
-- Double-click the grip to return it to its shipped seat (centred under the window chrome).
-- With the grip focused, the arrow keys nudge it by 8px.
-- It always keeps an 8px grab margin from the viewport edges, so shrinking the window cannot strand it off screen.
-
 ### Canvas tools and shortcuts
 
-The top toolbar contains the display scope and a **···** menu for automatic card layout and shortcut help. The arrow and hand tools are at the bottom left. Locate and zoom controls are at the bottom right; click the percentage to reset to 100%, fit the current scope, or fit the selected card.
+The docked toolbar keeps every control in one row, grouped by purpose: New Session on the left; the current conversation title and scope menu in the middle; layout icons, locate/zoom, select/pan and **···** on the right. The overflow menu contains fit canvas, automatic layout, shortcut help and map settings. Narrow panes hide secondary controls instead of wrapping.
 
 The wheel pans by default; Shift + wheel pans horizontally, and Ctrl (⌘ on Mac) + wheel zooms. Card text keeps native scrolling and text selection. Drag a title or handle to move a card; use Space + left drag or middle drag to pan the map.
 
@@ -141,7 +133,7 @@ The wheel pans by default; Shift + wheel pans horizontally, and Ctrl (⌘ on Mac
 | Esc | Cancel a gesture or animation, close menus or dialogs, blur an editor, then close the reading panel |
 | Ctrl / ⌘ + Enter | Send; Enter inserts a newline by default |
 
-Settings at the bottom of the sidebar provide wheel behavior, zoom speed, send shortcuts, reading size, themes, and editable follow-up phrases. Preferences are saved locally. Themes include follow DSH, light, dark, pastel green, pink, and blue.
+Open **··· → Map settings** for wheel behavior, zoom speed, send shortcuts, reading size, themes, and editable follow-up phrases. Preferences are saved locally. Themes include follow DSH, light, dark, pastel green, pink, and blue.
 
 ## Recent changes
 

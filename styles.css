@@ -37,6 +37,11 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 .canvas-controls button:focus-visible, .canvas-action-menu button:focus-visible { outline: 1px solid var(--select-focus); outline-offset: 1px; }
 .canvas-action-menu button { display: flex; width: 100%; min-height: 32px; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 8px; text-align: left; white-space: nowrap; }
 .canvas-action-menu kbd { color: inherit; opacity: .65; font: inherit; font-size: 11px; }
+.canvas-menu-item-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.canvas-menu-item-copy small { color: var(--select-text); font-size: 11px; line-height: 1.35; opacity: .58; }
+.canvas-menu-check { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--canvas-control-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.canvas-action-menu button[aria-checked="true"] { color: var(--canvas-control-accent); }
+.canvas-menu-separator { height: 1px; margin: 4px 6px; background: var(--select-border); }
 .canvas-focus-label { position: absolute; z-index: 4; top: 12px; left: 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 7px 10px; border: 1px solid #d8dee8; border-radius: 8px; background: #fff; color: #475569; font-size: 12px; pointer-events: none; }
 .canvas-focus-label strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .canvas-focus-label span { flex: none; color: #64748b; font-size: 11px; }
@@ -715,38 +720,68 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 /* The topbar is display:none in the dock, so the main stage must name its cell:
    auto-placement would otherwise take the collapsed 0-height first row. */
 .synapse-shell.embedded > .main-stage { grid-column: 1; grid-row: 2; }
-/* Docked: one top row owns every control, so no floating corner can collide.
-   It scrolls horizontally on a narrow pane instead of overlapping or wrapping. */
-.canvas-top-row { position: absolute; z-index: 80; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
-.canvas-top-row::-webkit-scrollbar { display: none; }
-.canvas-top-row > * { flex: none; }
-.canvas-top-row .canvas-focus-label { position: static; top: auto; left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; gap: 0; padding: 6px 8px; }
-.canvas-top-row .canvas-focus-label span { display: none; }
-.canvas-top-row .canvas-controls { box-shadow: 0 2px 8px rgba(15,23,42,.06); }
-.canvas-top-row .canvas-controls button { min-width: 30px; height: 30px; min-height: 30px; padding: 0 6px; }
-.canvas-top-row .canvas-layout-switch button { min-width: 26px; padding: 0 5px; }
-/* Fitting one row on a narrow dock: drop the secondary groups before letting
-   the row scroll, so no control ever sits off-screen unnoticed. */
-.canvas-top-row .canvas-scope-toggle { display: none; }
-@container (max-width: 700px) {
-  /* The two-button scope group costs ~150px; one toggle showing the current
-     state fits a narrow dock. */
-  .canvas-top-row .canvas-scope-toggle { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--select-border); border-radius: 8px; background: var(--select-surface); padding: 0 9px; color: var(--select-text); font-size: 12px; cursor: pointer; }
-  .canvas-top-row .canvas-scope-controls { display: none; }
+/* Docked toolbar: one quiet surface, three purpose-based zones. Individual
+   controls stay borderless; only the active segment and the primary action
+   carry weight. Narrow panes shed secondary controls instead of scrolling. */
+.canvas-top-row {
+  position: absolute; z-index: 80; top: 8px; right: 8px; left: 8px;
+  display: flex; min-height: 44px; align-items: center; gap: 8px;
+  padding: 6px 8px; border: 1px solid var(--select-border); border-radius: 12px;
+  background: var(--select-surface);
+  background: color-mix(in srgb, var(--select-surface) 94%, transparent);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .08), 0 1px 2px rgba(15, 23, 42, .04);
+  backdrop-filter: blur(12px) saturate(1.08);
+  font-size: 12px; line-height: 1;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
 }
-@container (max-width: 700px) { .canvas-top-row .canvas-tool-controls { display: none; } }
+.canvas-top-row::-webkit-scrollbar { display: none; }
+.toolbar-zone { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.toolbar-zone + .toolbar-zone { border-left: 1px solid var(--select-border); padding-left: 8px; }
+.toolbar-actions { flex: none; }
+.toolbar-context { flex: 1 1 auto; }
+.toolbar-view { flex: none; margin-left: auto; }
+.canvas-top-row .canvas-controls,
+.canvas-top-row .canvas-control-group { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.canvas-top-row button { height: 30px; min-height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: 7px; font-size: 12px; line-height: 1; }
+.canvas-top-row button:focus-visible { outline: 2px solid var(--canvas-control-accent); outline-offset: 1px; }
+.canvas-top-row .new-session-button { gap: 5px; padding: 0 10px; border: 1px solid var(--canvas-control-accent); background: var(--canvas-control-accent); color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
+.canvas-top-row .new-session-button:hover { border-color: var(--canvas-control-accent); background: color-mix(in srgb, var(--canvas-control-accent) 88%, #000); color: #fff; }
+.canvas-top-row .new-session-button svg { width: 15px; height: 15px; stroke-width: 1.8; }
+.canvas-context-label { display: flex; min-width: 0; max-width: 240px; align-items: center; gap: 6px; padding: 0 4px; color: var(--select-text); }
+.canvas-context-label svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--select-text); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; opacity: .62; }
+.canvas-context-label strong { min-width: 0; overflow: hidden; color: inherit; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-scope-menu { display: inline-flex; align-items: center; gap: 5px; color: var(--select-text); }
+.canvas-scope-menu svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.canvas-scope-menu span { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-scope-menu .canvas-menu-chevron { width: 11px; height: 11px; opacity: .65; }
+.canvas-top-row .canvas-layout-switch { gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 8px; background: var(--select-hover); }
+.canvas-top-row .canvas-layout-switch button { width: 28px; min-width: 28px; padding: 0; }
+.canvas-top-row .canvas-layout-switch button[aria-pressed="true"] { background: var(--select-surface); color: var(--canvas-control-accent); box-shadow: 0 1px 3px rgba(15, 23, 42, .1); }
+.canvas-top-row .canvas-view-controls { gap: 0; }
+.canvas-top-row .canvas-zoom-label { min-width: 58px; padding: 0 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.canvas-top-row .canvas-control-divider { height: 16px; margin: 0 2px; }
+.canvas-top-row .canvas-more-button { display: inline-flex; width: 30px; min-width: 30px; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; }
+.canvas-top-row .canvas-more-button:hover,
+.canvas-top-row .canvas-more-button[aria-expanded="true"] { background: var(--select-hover); }
+@container (max-width: 920px) { .canvas-context-label { max-width: 168px; } }
+@container (max-width: 820px) { .canvas-context-label { max-width: 112px; } }
+@container (max-width: 740px) {
+  .canvas-context-label { display: none; }
+  .canvas-top-row .canvas-tool-controls { display: none; }
+}
 @container (max-width: 560px) {
+  .canvas-top-row .new-session-button { width: 30px; min-width: 30px; padding: 0; }
+  .canvas-top-row .new-session-button span { display: none; }
   .canvas-top-row .canvas-view-controls [data-action="zoom-in"],
   .canvas-top-row .canvas-view-controls [data-action="zoom-out"],
   .canvas-top-row .canvas-control-divider { display: none; }
+  .canvas-top-row .canvas-zoom-label { min-width: 52px; }
 }
-@container (max-width: 560px) { .canvas-top-row .canvas-focus-label { display: none; } }
-/* New session and settings have no sidebar to live in when docked. */
-.embedded-tools { gap: 4px; }
-.embedded-tools button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--select-border); border-radius: 9px; background: var(--select-surface); padding: 0; color: #4b5563; cursor: pointer; }
-.embedded-tools button:hover { background: var(--select-hover); color: #111827; }
-.embedded-tools button:disabled { opacity: .45; cursor: default; }
-.embedded-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+@container (max-width: 440px) {
+  .canvas-scope-menu span { display: none; }
+  .canvas-top-row { gap: 5px; padding-right: 6px; padding-left: 6px; }
+  .toolbar-zone + .toolbar-zone { padding-left: 6px; }
+}
 .synapse-shell.embedded .card-inspector { display: none; }
 /* The canvas grid is computed from CARD_WIDTH (310px). The narrow-page rule
    above shrinks cards to 280px, which would leave a gap in the width-fitted

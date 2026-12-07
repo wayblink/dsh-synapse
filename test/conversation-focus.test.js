@@ -44,6 +44,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   let rendered = ''
   const context = vm.createContext({
     Element, HTMLElement,
+    SCOPE_MODES: ['conversation', 'workspace'],
     CARD_WIDTH: 310, CARD_HEIGHT: 276, CARD_GAP_Y: 42, CAMERA_INSET_X: 56, CAMERA_INSET_Y: 56,
     state: {
       workspace: { id: 'workspace-a', threads }, activeId: 'root', selectedCardId: null,

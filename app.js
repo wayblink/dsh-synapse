@@ -1702,9 +1702,19 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) close
 let activeCanvasMenu = null
 
 function canvasMenuOptions(kind) {
+  if (kind === 'scope') {
+    const canFocus = state.workspace?.threads.some(thread => thread.id === state.activeId) === true
+    return [
+      { action: 'scope-conversation', label: '当前会话', hint: '含派生分支', checked: state.focusedThreadId !== null, disabled: !canFocus },
+      { action: 'scope-workspace', label: '整个工作区', hint: '显示全部会话', checked: state.focusedThreadId === null },
+    ]
+  }
   if (kind === 'more') return [
+    { action: 'fit-canvas', label: '适配画布', shortcut: 'Shift + 1', disabled: (state.canvasCards?.length ?? 0) === 0 },
     { action: 'layout', label: '自动整理卡片', disabled: state.workspace === null || (state.canvasCards?.length ?? 0) === 0 },
     { action: 'shortcut-help', label: '快捷键帮助', shortcut: '?' },
+    { action: 'separator', separator: true },
+    { action: 'open-settings', label: '地图设置' },
   ]
   if (kind === 'zoom') return [
     { action: 'zoom-reset', label: '恢复 100%', shortcut: '0' },
@@ -1715,7 +1725,7 @@ function canvasMenuOptions(kind) {
 }
 
 function canvasMenuScope() {
-  return JSON.stringify([state.mode, state.workspace?.id, state.focusedThreadId])
+  return JSON.stringify([state.mode, state.workspace?.id, state.focusedThreadId, state.scopeMode])
 }
 
 function closeCanvasMenu({ restoreFocus = true } = {}) {
@@ -1771,6 +1781,9 @@ function performCanvasAction(action) {
     case 'fit-canvas': fitCanvasCards(); break
     case 'fit-selected': fitCanvasCards(true); break
     case 'focus-active': focusActiveCard({ preferSelection: true }); break
+    case 'scope-conversation': return applyScopeMode('conversation')
+    case 'scope-workspace': return applyScopeMode('workspace')
+    case 'open-settings': openSettings(); break
     case 'shortcut-help': openShortcutHelp(); break
     case 'layout':
       if (state.workspace !== null) {
@@ -1781,6 +1794,28 @@ function performCanvasAction(action) {
       break
     default: return false
   }
+  return true
+}
+
+function applyScopeMode(mode) {
+  if (!SCOPE_MODES.includes(mode)) return false
+  if (state.draft !== null) {
+    setError('请先完成或取消正在编辑的追问或分支')
+    return false
+  }
+  const workspaceScope = mode === 'workspace'
+  // Clicking the already-active scope is a no-op; in particular, selecting a
+  // branch card must not silently move an existing focus root to that branch.
+  if (!workspaceScope && state.focusedThreadId !== null) {
+    state.scopeMode = mode
+    persistScopeMode(mode)
+    return true
+  }
+  const changed = state.scopeMode !== mode || workspaceScope !== (state.focusedThreadId === null)
+  state.scopeMode = mode
+  persistScopeMode(mode)
+  const focusChanged = setCanvasFocus(workspaceScope ? null : state.activeId)
+  if (changed || focusChanged) render()
   return true
 }
 
@@ -1796,8 +1831,12 @@ function openCanvasMenu(trigger, { last = false } = {}) {
   menu.className = 'synapse-select-menu canvas-action-menu'
   menu.id = `synapse-canvas-${kind}-menu`
   menu.setAttribute('role', 'menu')
-  menu.setAttribute('aria-label', kind === 'zoom' ? '缩放与适配' : '更多画布操作')
-  menu.innerHTML = options.map((option, index) => `<button type="button" role="menuitem" tabindex="-1" data-canvas-menu-item="${index}" ${option.disabled ? 'disabled' : ''}><span>${escapeHtml(option.label)}</span>${option.shortcut ? `<kbd>${escapeHtml(option.shortcut)}</kbd>` : ''}</button>`).join('')
+  menu.setAttribute('aria-label', kind === 'zoom' ? '缩放与适配' : kind === 'scope' ? '显示范围' : '更多操作')
+  menu.innerHTML = options.map((option, index) => {
+    if (option.separator) return '<div class="canvas-menu-separator" role="separator"></div>'
+    const radio = option.checked !== undefined
+    return `<button type="button" role="${radio ? 'menuitemradio' : 'menuitem'}" ${radio ? `aria-checked="${option.checked}"` : ''} tabindex="-1" data-canvas-menu-item="${index}" ${option.disabled ? 'disabled' : ''}><span class="canvas-menu-item-copy"><span>${escapeHtml(option.label)}</span>${option.hint ? `<small>${escapeHtml(option.hint)}</small>` : ''}</span>${radio && option.checked ? '<svg class="canvas-menu-check" aria-hidden="true" viewBox="0 0 16 16"><path d="m3.5 8 3 3 6-6"/></svg>' : ''}${option.shortcut ? `<kbd>${escapeHtml(option.shortcut)}</kbd>` : ''}</button>`
+  }).join('')
   const controller = new AbortController()
   const { signal } = controller
   if (typeof menu.showPopover === 'function') menu.setAttribute('popover', 'manual')
@@ -1910,7 +1949,7 @@ function openSettings() {
     controller.abort()
     dialog.remove()
     if (state.mapVisible) {
-      const trigger = [...document.querySelectorAll('[data-action="open-settings"]')].find(button => button.getClientRects().length > 0)
+      const trigger = [...document.querySelectorAll('[data-action="open-settings"], [data-canvas-menu="more"]')].find(button => button.getClientRects().length > 0)
       trigger?.focus({ preventScroll: true })
     }
   }, { once: true })
@@ -2360,23 +2399,33 @@ function canvasScopeControls(threads) {
   const canFocus = threads.some(thread => thread.id === state.activeId)
   return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" title="显示当前工作区的所有会话" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示当前会话及其派生分支（默认）" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
 }
-function scopeToggle() {
+
+function canvasContextLabel(threads = state.workspace?.threads ?? []) {
+  const focused = threads.find(thread => thread.id === state.focusedThreadId)
+  const title = focused === undefined ? (state.workspace?.title ?? '工作区') : threadListTitle(focused)
+  const icon = focused === undefined
+    ? '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 4.5h4l1.2 1.5h5.8v6.5a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1Z"/></svg>'
+    : '<svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6"/></svg>'
+  return `<div class="canvas-context-label" title="${escapeHtml(title)}" aria-label="${focused === undefined ? '整个工作区' : '当前会话'}：${escapeHtml(title)}">${icon}<strong>${escapeHtml(title)}</strong></div>`
+}
+
+function scopeMenuButton(threads = state.workspace?.threads ?? []) {
   const focused = state.focusedThreadId !== null
-  const label = focused ? '聚焦会话' : '全工作区'
-  return `<button type="button" class="canvas-scope-toggle" data-action="toggle-scope" aria-pressed="${focused}" title="切换显示范围（当前：${label}）" aria-label="切换显示范围，当前 ${label}">${label}</button>`
+  const label = focused ? '当前会话' : '整个工作区'
+  const canFocus = threads.some(thread => thread.id === state.activeId)
+  return `<button type="button" class="canvas-scope-menu" data-morph-key="canvas-scope-menu" data-canvas-menu="scope" title="显示范围：${label}" aria-label="显示范围：${label}" aria-haspopup="menu" aria-controls="synapse-canvas-scope-menu" aria-expanded="${activeCanvasMenu?.kind === 'scope'}" ${state.draft !== null || (!focused && !canFocus) ? 'disabled' : ''}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.4" fill="var(--select-surface)"/><circle cx="10" cy="8" r="1.4" fill="var(--select-surface)"/><circle cx="6" cy="11.5" r="1.4" fill="var(--select-surface)"/></svg><span>${label}</span><svg class="canvas-menu-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>`
 }
 
 function layoutSwitch() {
   const options = [
-    ['vertical', '纵', '纵排：对话向下延伸，分支左右并排'],
-    ['horizontal', '横', '横排：对话向右延伸，分支上下分层'],
-    ['serpentine', '蛇', '蛇形：按窗口宽度折返排列'],
+    ['vertical', '纵排：对话向下延伸，分支左右并排', '<rect x="5.5" y="2" width="5" height="3.5" rx="1"/><rect x="5.5" y="6.25" width="5" height="3.5" rx="1"/><rect x="5.5" y="10.5" width="5" height="3.5" rx="1"/>'],
+    ['horizontal', '横排：对话向右延伸，分支上下分层', '<rect x="2" y="5.5" width="3.5" height="5" rx="1"/><rect x="6.25" y="5.5" width="3.5" height="5" rx="1"/><rect x="10.5" y="5.5" width="3.5" height="5" rx="1"/>'],
+    ['serpentine', '蛇形：按窗口宽度折返排列', '<rect x="2" y="2.5" width="4" height="3.5" rx="1"/><rect x="10" y="2.5" width="4" height="3.5" rx="1"/><rect x="10" y="10" width="4" height="3.5" rx="1"/><rect x="2" y="10" width="4" height="3.5" rx="1"/><path d="M6 4.25h4M12 6v4M10 11.75H6M4 10V6"/>'],
   ]
-  const buttons = options.map(([value, label, title]) =>
-    `<button type="button" data-action="set-layout" data-layout="${value}" aria-pressed="${state.layoutMode === value}" title="${title}" aria-label="${title}">${label}</button>`).join('')
+  const buttons = options.map(([value, title, icon]) =>
+    `<button type="button" data-action="set-layout" data-layout="${value}" aria-pressed="${state.layoutMode === value}" title="${title}" aria-label="${title}"><svg aria-hidden="true" viewBox="0 0 16 16">${icon}</svg></button>`).join('')
   return `<div class="canvas-controls canvas-control-group canvas-layout-switch" role="group" aria-label="卡片排布">${buttons}</div>`
 }
-
 
 function canvasToolControls() {
   return `<div class="canvas-controls canvas-control-group canvas-tool-controls" role="group" aria-label="画布工具">
@@ -2400,11 +2449,13 @@ function canvasBottomControls() {
 }
 
 function canvasMoreButton() {
-  return `<button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button>`
+  // A stroked path, not strokeless circles: the shared button SVG rule sets
+  // fill:none, which used to make this overflow button look like an empty box.
+  return `<button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8h.01M8 8h.01M13 8h.01" stroke-width="2.4" stroke-linecap="round"/></svg></button>`
 }
 
 function embeddedToolButtons() {
-  return `<div class="canvas-controls canvas-control-group embedded-tools"><button type="button" data-action="create-session" title="新会话" aria-label="新会话" ${state.draft !== null ? 'disabled' : ''}><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v6.5M4.75 8h6.5"/></svg></button><button type="button" data-action="open-settings" title="设置" aria-label="设置"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 2-.5 2a6 6 0 0 0-1.8 1L3.7 4.5l-2 3.4L3.2 9a7 7 0 0 0 0 2l-1.5 1.1 2 3.4 2-.5a6 6 0 0 0 1.8 1l.5 2h4l.5-2a6 6 0 0 0 1.8-1l2 .5 2-3.4-1.5-1.1a7 7 0 0 0 0-2l1.5-1.1-2-3.4-2 .5a6 6 0 0 0-1.8-1L12 2Z"/><circle cx="10" cy="10" r="2.5"/></svg></button></div>`
+  return `<div class="canvas-controls canvas-control-group embedded-tools"><button type="button" class="new-session-button" data-action="create-session" title="新建会话" aria-label="新建会话" ${state.draft !== null ? 'disabled' : ''}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg><span>新会话</span></button></div>`
 }
 
 function renderCanvas() {
@@ -2431,10 +2482,11 @@ function renderCanvas() {
   const focusedThread = threads.find(thread => thread.id === state.focusedThreadId)
   const focusLabel = focusedThread === undefined ? '' : `<div class="canvas-focus-label" title="${escapeHtml(threadListTitle(focusedThread))}"><strong>聚焦：${escapeHtml(threadListTitle(focusedThread))}</strong><span>含派生分支</span></div>`
   const focusEmpty = focusedThread !== undefined && cards.length === 0 ? '<div class="canvas-focus-empty">该会话及其分支还没有可显示的对话。</div>' : ''
-  // Docked, every control lives in one top row: four floating corners made the
-  // pane look busy and the focus chip collided with the toolbar.
+  // Docked, one compact toolbar is grouped by purpose rather than by visual
+  // box: actions, context, then view controls. The standalone page keeps its
+  // larger corner layout.
   const dockedRow = EMBEDDED
-    ? `<div class="canvas-top-row" data-morph-key="canvas-top-row">${embeddedToolButtons()}${focusLabel}${scopeToggle()}${canvasScopeControls(threads)}${layoutSwitch()}<div class="canvas-controls">${canvasMoreButton()}</div>${canvasViewControls()}${canvasToolControls()}</div>`
+    ? `<div class="canvas-top-row" data-morph-key="canvas-top-row" role="toolbar" aria-label="会话地图工具栏"><div class="toolbar-zone toolbar-actions">${embeddedToolButtons()}</div><div class="toolbar-zone toolbar-context">${canvasContextLabel(threads)}${scopeMenuButton(threads)}</div><div class="toolbar-zone toolbar-view">${layoutSwitch()}${canvasViewControls()}${canvasToolControls()}<div class="canvas-controls">${canvasMoreButton()}</div></div></div>`
     : ''
   const canvasTopControls = EMBEDDED ? '' : `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
     ${canvasMoreButton()}</div>`
@@ -3631,14 +3683,6 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'open-settings') { openSettings(); return }
     if (performCanvasAction(button.dataset.action)) return
     if (button.dataset.action === 'set-layout') { setLayoutMode(button.dataset.layout); return }
-    if (button.dataset.action === 'toggle-scope') {
-      const workspaceScope = state.scopeMode === 'conversation'
-      if (state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
-      state.scopeMode = workspaceScope ? 'workspace' : 'conversation'
-      persistScopeMode(state.scopeMode)
-      if (setCanvasFocus(workspaceScope ? null : state.activeId)) render()
-      return
-    }
     if (button.dataset.action === 'canvas-tool') { setCanvasTool(button.dataset.canvasTool); return }
     if (button.dataset.action === 'follow-selection') {
       const followup = selectionFollowup
@@ -3737,12 +3781,7 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'locate-card' && thread?.dshSessionId !== null) post('synapse:locate', { sessionId: thread.dshSessionId, seq: Number.isInteger(Number(button.dataset.seq)) ? Number(button.dataset.seq) : undefined })
     if (button.dataset.action === 'archive-thread' && thread !== undefined) await archiveThread(thread)
     if (button.dataset.action === 'focus-thread' || button.dataset.action === 'show-workspace') {
-      if (state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
-      const workspaceScope = button.dataset.action === 'show-workspace'
-      if (!workspaceScope && state.focusedThreadId !== null) return
-      state.scopeMode = workspaceScope ? 'workspace' : 'conversation'
-      persistScopeMode(state.scopeMode)
-      if (setCanvasFocus(workspaceScope ? null : state.activeId)) render()
+      applyScopeMode(button.dataset.action === 'show-workspace' ? 'workspace' : 'conversation')
     }
     if (button.dataset.action === 'dismiss-error') { state.error = ''; render() }
   } catch (error) { setError(error) }
