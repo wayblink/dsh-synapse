@@ -902,6 +902,31 @@ button, select, textarea { font: inherit; }
 .host-scope-switch button { min-height: 30px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
 .host-shell .canvas-top-row .canvas-controls button { min-width: 30px; height: 30px; min-height: 30px; padding: 0 7px; }
 
+.host-minimap {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 35;
+  width: 180px;
+  height: 120px;
+  overflow: hidden;
+  border: 1px solid var(--map-border-strong);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+.host-minimap[hidden] { display: none; }
+.host-minimap:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
+.host-minimap svg { display: block; width: 100%; height: 100%; }
+.host-minimap-label { position: absolute; top: 4px; left: 6px; color: var(--map-text-muted); font-size: 10px; line-height: 1; pointer-events: none; }
+.host-minimap line { stroke: var(--map-border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.host-minimap line.is-side { stroke-dasharray: 2 2; }
+.host-minimap rect[data-minimap-card] { fill: var(--map-border-strong); stroke: var(--map-panel); stroke-width: .5; vector-effect: non-scaling-stroke; }
+.host-minimap rect[data-minimap-card].is-active { fill: var(--map-accent); }
+.host-minimap rect[data-minimap-card].is-selected { stroke: var(--map-accent-strong); stroke-width: 1.5; }
+.host-minimap-viewport { fill: color-mix(in srgb, var(--map-danger) 10%, transparent); stroke: var(--map-danger); stroke-width: 1.5; }
+
 .host-shell .host-card[data-variant="standard"] { width: 284px; height: 220px; }
 .host-shell .host-card[data-variant="side"] { width: 250px; height: 190px; }
 .host-shell .host-card {
@@ -998,6 +1023,7 @@ button, select, textarea { font: inherit; }
   .host-shell .canvas-top-row .toolbar-zone + .toolbar-zone { padding-left: 5px; }
   .host-skeleton i { width: 92px; height: 76px; }
   .host-list-view { padding-right: 6px; padding-left: 6px; }
+  .host-minimap { right: 10px; bottom: 10px; width: 140px; height: 92px; }
 }
 
 [data-reduced-motion="true"] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

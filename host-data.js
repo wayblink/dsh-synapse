@@ -285,6 +285,73 @@ export function hostScopedCards(cards, snapshot, scopeMode = 'session') {
   return cards.filter(card => allowed.has(card.id))
 }
 
+const minimapClamp = (value, min, max) => Math.min(max, Math.max(min, value))
+
+/** Project the whole scoped graph and the current world viewport into a small map. */
+export function hostMinimapGeometry(cards, viewport, camera, { width = 180, height = 120, padding = 8 } = {}) {
+  if (!Array.isArray(cards) || cards.length === 0 || !isRecord(viewport) || !isRecord(camera)) return null
+  if (!finite(viewport.width) || !finite(viewport.height) || viewport.width <= 0 || viewport.height <= 0) return null
+  if (!finite(camera.x) || !finite(camera.y) || !finite(camera.zoom) || camera.zoom <= 0) return null
+  const mapWidth = finite(width) && width > 0 ? width : 180
+  const mapHeight = finite(height) && height > 0 ? height : 120
+  const inset = finite(padding) ? Math.max(0, Math.min(padding, mapWidth / 3, mapHeight / 3)) : 8
+  const positioned = cards.filter(card => isRecord(card?.position) && finite(card.position.x) && finite(card.position.y))
+  if (positioned.length === 0) return null
+  const minX = Math.min(...positioned.map(card => card.position.x))
+  const minY = Math.min(...positioned.map(card => card.position.y))
+  const maxX = Math.max(...positioned.map(card => card.position.x + (finite(card.width) ? card.width : 284)))
+  const maxY = Math.max(...positioned.map(card => card.position.y + (finite(card.height) ? card.height : 220)))
+  const graphWidth = Math.max(1, maxX - minX)
+  const graphHeight = Math.max(1, maxY - minY)
+  const availableWidth = Math.max(1, mapWidth - inset * 2)
+  const availableHeight = Math.max(1, mapHeight - inset * 2)
+  const scale = Math.min(availableWidth / graphWidth, availableHeight / graphHeight)
+  const offsetX = inset + (availableWidth - graphWidth * scale) / 2 - minX * scale
+  const offsetY = inset + (availableHeight - graphHeight * scale) / 2 - minY * scale
+  const world = {
+    left: -camera.x / camera.zoom,
+    top: -camera.y / camera.zoom,
+    right: (viewport.width - camera.x) / camera.zoom,
+    bottom: (viewport.height - camera.y) / camera.zoom,
+  }
+  const viewportLeft = minimapClamp(offsetX + world.left * scale, 0, mapWidth)
+  const viewportTop = minimapClamp(offsetY + world.top * scale, 0, mapHeight)
+  const viewportRight = minimapClamp(offsetX + world.right * scale, 0, mapWidth)
+  const viewportBottom = minimapClamp(offsetY + world.bottom * scale, 0, mapHeight)
+  return {
+    width: mapWidth,
+    height: mapHeight,
+    scale,
+    offsetX,
+    offsetY,
+    bounds: { left: minX, top: minY, right: maxX, bottom: maxY },
+    world,
+    cards: positioned.map(card => ({
+      id: card.id,
+      x: offsetX + card.position.x * scale,
+      y: offsetY + card.position.y * scale,
+      width: Math.max(1, (finite(card.width) ? card.width : 284) * scale),
+      height: Math.max(1, (finite(card.height) ? card.height : 220) * scale),
+      active: card.active === true,
+      selected: card.id === camera.selectedCardId,
+    })),
+    viewport: {
+      x: viewportLeft,
+      y: viewportTop,
+      width: Math.max(0, viewportRight - viewportLeft),
+      height: Math.max(0, viewportBottom - viewportTop),
+    },
+  }
+}
+
+export function hostMinimapWorldPoint(geometry, x, y) {
+  if (!isRecord(geometry) || !finite(geometry.scale) || geometry.scale <= 0) return null
+  return {
+    x: (x - geometry.offsetX) / geometry.scale,
+    y: (y - geometry.offsetY) / geometry.scale,
+  }
+}
+
 export function normalizeViewState(input) {
   const value = isRecord(input) ? input : {}
   const camera = isRecord(value.camera) ? value.camera : {}
@@ -696,6 +763,8 @@ globalThis.HostData = {
   HostFrameBridge,
   layoutHostCards,
   hostScopedCards,
+  hostMinimapGeometry,
+  hostMinimapWorldPoint,
   themeCssVariables,
   renderHostCard,
   renderHostList,

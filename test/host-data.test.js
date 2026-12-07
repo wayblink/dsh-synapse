@@ -7,6 +7,8 @@ import {
   SESSION_MAP_PROTOCOL_VERSION,
   HostCardAdapter,
   HostFrameBridge,
+  hostMinimapGeometry,
+  hostMinimapWorldPoint,
   hostScopedCards,
   layoutHostCards,
   normalizeSnapshot,
@@ -387,6 +389,35 @@ test('restore-view and commands are epoch-scoped; protocol mismatch is visible a
   assert.equal(h.calls.fatal.length, 1)
   assert.match(h.calls.fatal[0], /版本/)
   assert.equal(h.posted.at(-1).message.type, 'map:error')
+})
+
+test('host minimap geometry fits the whole graph and tracks the world viewport', () => {
+  const cards = [
+    { id: 'a', position: { x: 0, y: 0 }, width: 284, height: 220 },
+    { id: 'b', position: { x: 400, y: 0 }, width: 284, height: 220 },
+  ]
+  const geometry = hostMinimapGeometry(cards, { width: 420, height: 220 }, { x: -100, y: -50, zoom: 2 }, { width: 180, height: 120, padding: 8 })
+  assert.ok(geometry)
+  assert.equal(geometry.cards.length, 2)
+  for (const card of geometry.cards) {
+    assert.ok(card.x >= 0 && card.y >= 0)
+    assert.ok(card.x + card.width <= 180.001)
+    assert.ok(card.y + card.height <= 120.001)
+  }
+  assert.ok(geometry.viewport.width > 0 && geometry.viewport.height > 0)
+  const world = hostMinimapWorldPoint(geometry, geometry.viewport.x + geometry.viewport.width / 2, geometry.viewport.y + geometry.viewport.height / 2)
+  assert.ok(Math.abs(world.x - 155) < 0.001)
+  assert.ok(Math.abs(world.y - 80) < 0.001)
+  assert.equal(hostMinimapGeometry([], { width: 420, height: 720 }, { x: 0, y: 0, zoom: 1 }), null)
+})
+
+test('host minimap clamps an off-screen viewport to the visible edge', () => {
+  const cards = [{ id: 'a', position: { x: 0, y: 0 }, width: 284, height: 220 }]
+  const geometry = hostMinimapGeometry(cards, { width: 420, height: 720 }, { x: 5000, y: 5000, zoom: 1 }, { width: 180, height: 120, padding: 8 })
+  assert.ok(geometry)
+  assert.ok(geometry.viewport.x >= 0 && geometry.viewport.y >= 0)
+  assert.ok(geometry.viewport.x + geometry.viewport.width <= 180.001)
+  assert.ok(geometry.viewport.y + geometry.viewport.height <= 120.001)
 })
 
 test('exports a stable host frame version for asset synchronization', () => {

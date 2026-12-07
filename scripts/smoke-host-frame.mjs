@@ -67,7 +67,7 @@ window.addEventListener('message', event => {
   if (message?.type === 'map:ready') {
     check('ready-version', message.protocolVersion === 1)
     send({ type: 'map:init', epoch: snapshot.epoch, revision: snapshot.revision, snapshot,
-      theme: { tokens: { '--page': '#f7f7f2', '--panel-solid': '#ffffff', '--text': '#172033', '--accent': '#166534' }, dark: false, reducedMotion: true },
+      theme: { tokens: { '--page': '#f7f7f2', '--panel-solid': '#ffffff', '--text': '#172033', '--accent': '#166534', '--danger': '#b84a4a' }, dark: false, reducedMotion: true },
       viewState: { version: 1, camera: { x: 0, y: 0, zoom: 1 }, positions: {}, collapsedIds: [], selectedCardId: 'turn:2', scopeMode: 'session', layoutMode: 'vertical', listMode: false } })
   } else result.messages.push(message)
 })
@@ -87,6 +87,17 @@ frame.addEventListener('load', () => {
       check('visualization-label', [...doc.querySelectorAll('.host-result-badge')].some(badge => badge.textContent === '图表'))
       check('no-dsh-actions', doc.querySelectorAll('[data-action="create-session"], [data-action="open-branch"], [data-action="open-continue"], [data-action="open-dsh"]').length === 0)
       check('theme-token', doc.documentElement.style.getPropertyValue('--map-page').trim() === '#f7f7f2')
+      const minimap = doc.querySelector('[data-testid="host-minimap"]')
+      const miniCards = doc.querySelectorAll('[data-minimap-card]')
+      const miniViewport = doc.querySelector('[data-minimap-viewport]')
+      check('minimap-present', minimap && !minimap.hidden)
+      check('minimap-cards', miniCards.length === 3, String(miniCards.length))
+      check('minimap-viewport', miniViewport && Number(miniViewport.getAttribute('width')) > 0 && Number(miniViewport.getAttribute('height')) > 0)
+      check('minimap-red-frame', miniViewport && frame.contentWindow.getComputedStyle(miniViewport).stroke === 'rgb(184, 74, 74)')
+      const miniBefore = Number(miniViewport?.getAttribute('x'))
+      minimap?.focus()
+      minimap?.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      check('minimap-keyboard-pan', Number(doc.querySelector('[data-minimap-viewport]')?.getAttribute('x')) !== miniBefore)
       standard.querySelector('.thread-title').click()
       const resultBadge = [...doc.querySelectorAll('[data-action="locate-result"]')][0]
       resultBadge?.click()

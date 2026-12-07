@@ -576,6 +576,73 @@ export function hostScopedCards(cards, snapshot, scopeMode = 'session') {
   return cards.filter(card => allowed.has(card.id))
 }
 
+const minimapClamp = (value, min, max) => Math.min(max, Math.max(min, value))
+
+/** Project the whole scoped graph and the current world viewport into a small map. */
+export function hostMinimapGeometry(cards, viewport, camera, { width = 180, height = 120, padding = 8 } = {}) {
+  if (!Array.isArray(cards) || cards.length === 0 || !isRecord(viewport) || !isRecord(camera)) return null
+  if (!finite(viewport.width) || !finite(viewport.height) || viewport.width <= 0 || viewport.height <= 0) return null
+  if (!finite(camera.x) || !finite(camera.y) || !finite(camera.zoom) || camera.zoom <= 0) return null
+  const mapWidth = finite(width) && width > 0 ? width : 180
+  const mapHeight = finite(height) && height > 0 ? height : 120
+  const inset = finite(padding) ? Math.max(0, Math.min(padding, mapWidth / 3, mapHeight / 3)) : 8
+  const positioned = cards.filter(card => isRecord(card?.position) && finite(card.position.x) && finite(card.position.y))
+  if (positioned.length === 0) return null
+  const minX = Math.min(...positioned.map(card => card.position.x))
+  const minY = Math.min(...positioned.map(card => card.position.y))
+  const maxX = Math.max(...positioned.map(card => card.position.x + (finite(card.width) ? card.width : 284)))
+  const maxY = Math.max(...positioned.map(card => card.position.y + (finite(card.height) ? card.height : 220)))
+  const graphWidth = Math.max(1, maxX - minX)
+  const graphHeight = Math.max(1, maxY - minY)
+  const availableWidth = Math.max(1, mapWidth - inset * 2)
+  const availableHeight = Math.max(1, mapHeight - inset * 2)
+  const scale = Math.min(availableWidth / graphWidth, availableHeight / graphHeight)
+  const offsetX = inset + (availableWidth - graphWidth * scale) / 2 - minX * scale
+  const offsetY = inset + (availableHeight - graphHeight * scale) / 2 - minY * scale
+  const world = {
+    left: -camera.x / camera.zoom,
+    top: -camera.y / camera.zoom,
+    right: (viewport.width - camera.x) / camera.zoom,
+    bottom: (viewport.height - camera.y) / camera.zoom,
+  }
+  const viewportLeft = minimapClamp(offsetX + world.left * scale, 0, mapWidth)
+  const viewportTop = minimapClamp(offsetY + world.top * scale, 0, mapHeight)
+  const viewportRight = minimapClamp(offsetX + world.right * scale, 0, mapWidth)
+  const viewportBottom = minimapClamp(offsetY + world.bottom * scale, 0, mapHeight)
+  return {
+    width: mapWidth,
+    height: mapHeight,
+    scale,
+    offsetX,
+    offsetY,
+    bounds: { left: minX, top: minY, right: maxX, bottom: maxY },
+    world,
+    cards: positioned.map(card => ({
+      id: card.id,
+      x: offsetX + card.position.x * scale,
+      y: offsetY + card.position.y * scale,
+      width: Math.max(1, (finite(card.width) ? card.width : 284) * scale),
+      height: Math.max(1, (finite(card.height) ? card.height : 220) * scale),
+      active: card.active === true,
+      selected: card.id === camera.selectedCardId,
+    })),
+    viewport: {
+      x: viewportLeft,
+      y: viewportTop,
+      width: Math.max(0, viewportRight - viewportLeft),
+      height: Math.max(0, viewportBottom - viewportTop),
+    },
+  }
+}
+
+export function hostMinimapWorldPoint(geometry, x, y) {
+  if (!isRecord(geometry) || !finite(geometry.scale) || geometry.scale <= 0) return null
+  return {
+    x: (x - geometry.offsetX) / geometry.scale,
+    y: (y - geometry.offsetY) / geometry.scale,
+  }
+}
+
 export function normalizeViewState(input) {
   const value = isRecord(input) ? input : {}
   const camera = isRecord(value.camera) ? value.camera : {}
@@ -987,6 +1054,8 @@ globalThis.HostData = {
   HostFrameBridge,
   layoutHostCards,
   hostScopedCards,
+  hostMinimapGeometry,
+  hostMinimapWorldPoint,
   themeCssVariables,
   renderHostCard,
   renderHostList,
@@ -1155,7 +1224,7 @@ const DETAIL_PAGE_MESSAGES = 40
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
   summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: HOST_DATA_MODE || EMBEDDED, hostToggleVisible: !HOST_DATA_MODE && !EMBEDDED,
-  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false,
+  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false, hostMinimapSignature: '', minimapDrag: null,
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -3248,6 +3317,95 @@ function ensureHostCanvasGraph() {
   state.canvasGraph = graph
 }
 
+function hostMinimapCards() {
+  if (!canvasGraphCache) return []
+  return [...canvasGraphCache.scopeCardIds].map(id => canvasGraphCache.allById.get(id)).filter(Boolean)
+}
+
+function currentHostMinimapGeometry(root, viewport) {
+  return HostData.hostMinimapGeometry(
+    hostMinimapCards(),
+    { width: viewport.clientWidth, height: viewport.clientHeight },
+    { ...state.canvasCamera, zoom: state.zoom, selectedCardId: state.selectedCardId },
+    { width: root.clientWidth, height: root.clientHeight, padding: 8 },
+  )
+}
+
+function renderHostMinimap() {
+  if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE || state.hostListMode) return
+  const root = document.querySelector('.host-minimap')
+  const viewport = document.querySelector('.canvas-viewport')
+  if (!(root instanceof HTMLElement) || !(viewport instanceof HTMLElement) || !canvasGraphCache) return
+  const geometry = currentHostMinimapGeometry(root, viewport)
+  if (geometry === null) { root.hidden = true; return }
+  root.hidden = false
+  const signature = [canvasGraphCache.revision, state.hostScopeMode, state.layoutMode, state.selectedCardId, root.clientWidth, root.clientHeight].join('|')
+  const graph = root.querySelector('[data-minimap-graph]')
+  if (graph instanceof SVGElement && signature !== state.hostMinimapSignature) {
+    const byId = new Map(hostMinimapCards().map(card => [card.id, card]))
+    const miniById = new Map(geometry.cards.map(card => [card.id, card]))
+    const edges = (state.hostSnapshot?.edges ?? []).flatMap(edge => {
+      if (!byId.has(edge.from) || !byId.has(edge.to)) return []
+      const from = miniById.get(edge.from)
+      const to = miniById.get(edge.to)
+      if (!from || !to) return []
+      return [`<line class="${edge.kind === 'side' ? 'is-side' : ''}" x1="${from.x + from.width / 2}" y1="${from.y + from.height / 2}" x2="${to.x + to.width / 2}" y2="${to.y + to.height / 2}"></line>`]
+    })
+    const cards = geometry.cards.map(card => `<rect data-minimap-card="${escapeHtml(card.id)}" class="${card.active ? 'is-active' : ''}${card.selected ? ' is-selected' : ''}" x="${card.x}" y="${card.y}" width="${card.width}" height="${card.height}" rx="1.5"></rect>`).join('')
+    graph.innerHTML = `${edges.join('')}${cards}`
+    state.hostMinimapSignature = signature
+  }
+  const indicator = root.querySelector('[data-minimap-viewport]')
+  if (indicator instanceof SVGRectElement) {
+    indicator.setAttribute('x', String(geometry.viewport.x))
+    indicator.setAttribute('y', String(geometry.viewport.y))
+    indicator.setAttribute('width', String(geometry.viewport.width))
+    indicator.setAttribute('height', String(geometry.viewport.height))
+  }
+}
+
+function moveHostMinimap(event) {
+  if (!state.minimapDrag || event.pointerId !== state.minimapDrag.pointerId) return
+  const root = state.minimapDrag.root
+  const viewport = document.querySelector('.canvas-viewport')
+  if (!(viewport instanceof HTMLElement)) return
+  const rect = root.getBoundingClientRect()
+  const geometry = currentHostMinimapGeometry(root, viewport)
+  const world = geometry === null ? null : HostData.hostMinimapWorldPoint(geometry, event.clientX - rect.left, event.clientY - rect.top)
+  if (world === null) return
+  state.canvasCamera.x = viewport.clientWidth / 2 - world.x * state.zoom
+  state.canvasCamera.y = viewport.clientHeight / 2 - world.y * state.zoom
+  applyCanvasTransform()
+  syncCanvasViewport({ immediate: true })
+}
+
+function endHostMinimapDrag(event) {
+  if (!state.minimapDrag || event.pointerId !== state.minimapDrag.pointerId) return
+  const root = state.minimapDrag.root
+  state.minimapDrag = null
+  if (root.hasPointerCapture(event.pointerId)) root.releasePointerCapture(event.pointerId)
+}
+
+function hostMinimapKeyDown(event) {
+  if (!(event.target instanceof Element) || !event.target.closest('.host-minimap')) return
+  const viewport = document.querySelector('.canvas-viewport')
+  if (!(viewport instanceof HTMLElement)) return
+  const stepX = viewport.clientWidth * .1
+  const stepY = viewport.clientHeight * .1
+  if (event.key === 'ArrowRight') state.canvasCamera.x -= stepX
+  else if (event.key === 'ArrowLeft') state.canvasCamera.x += stepX
+  else if (event.key === 'ArrowDown') state.canvasCamera.y -= stepY
+  else if (event.key === 'ArrowUp') state.canvasCamera.y += stepY
+  else if (event.key === 'Enter' || event.key === ' ') {
+    const cardId = hostActiveEndpoint()
+    if (cardId !== null) handleHostCommand({ type: 'focus-card', payload: { cardId } })
+    return
+  } else return
+  event.preventDefault()
+  applyCanvasTransform()
+  syncCanvasViewport({ immediate: true })
+}
+
 function hostToolbar() {
   const session = state.hostScopeMode === 'session'
   return `<div class="canvas-top-row host-toolbar" data-morph-key="host-toolbar" role="toolbar" aria-label="会话地图工具栏">
@@ -3255,6 +3413,10 @@ function hostToolbar() {
     <div class="toolbar-zone toolbar-context">${layoutSwitch()}</div>
     <div class="toolbar-zone toolbar-view">${canvasViewControls()}<button type="button" data-action="host-toggle-list" aria-pressed="${state.hostListMode}" title="${state.hostListMode ? '切换到地图' : '切换到列表'}">${state.hostListMode ? '地图' : '列表'}</button><div class="canvas-controls">${canvasMoreButton()}</div></div>
   </div>`
+}
+
+function hostMinimap() {
+  return `<div class="host-minimap" data-morph-key="host-minimap" data-testid="host-minimap" role="button" tabindex="0" aria-label="会话地图小地图，点击或拖动移动视图"><svg data-minimap-svg aria-hidden="true"><g data-minimap-graph></g><rect data-minimap-viewport class="host-minimap-viewport" x="0" y="0" width="0" height="0" vector-effect="non-scaling-stroke"></rect></svg><span class="host-minimap-label">全图</span></div>`
 }
 
 function renderHostCanvas() {
@@ -3276,7 +3438,7 @@ function renderHostCanvas() {
   const single = cards.length === 1 ? '<div class="host-single-hint">继续追问，分支会出现在这里</div>' : ''
   const list = state.hostListMode
     ? `<section class="host-list-view" aria-label="会话分支列表">${HostData.renderHostList(cards, state.hostSnapshot, state.collapsedCardIds)}</section>`
-    : `<section class="canvas-view host-canvas-view" data-morph-key="canvas">${hostToolbar()}<div class="canvas-viewport" data-testid="map-canvas" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></div></div></div>${empty}${single}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div></section>`
+    : `<section class="canvas-view host-canvas-view" data-morph-key="canvas">${hostToolbar()}<div class="canvas-viewport" data-testid="map-canvas" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></div></div></div>${hostMinimap()}${empty}${single}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div></section>`
   const listToolbar = state.hostListMode ? hostToolbar() : ''
   return `${listToolbar}${list}`
 }
@@ -3297,6 +3459,7 @@ function renderHostFrame() {
     state.mountedCardIds.clear()
   }
   syncCanvasInteraction()
+  window.requestAnimationFrame(renderHostMinimap)
   if (state.canvasNeedsCenter === true) {
     state.canvasNeedsCenter = false
     queueActiveCardFocus()
@@ -4181,6 +4344,7 @@ function closeCardInspector({ animate = true } = {}) {
 function applyCanvasTransform() {
   const content = document.querySelector('.canvas-content')
   if (content instanceof HTMLElement) content.style.transform = `translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})`
+  renderHostMinimap()
   notifyHostViewChanged()
 }
 
@@ -4767,6 +4931,21 @@ function queueSelectionFollowup() {
   if (selectionFollowupFrame !== 0) return
   selectionFollowupFrame = window.requestAnimationFrame(updateSelectionFollowup)
 }
+
+app.addEventListener('pointerdown', event => {
+  if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE || event.isPrimary === false || event.button !== 0) return
+  const root = event.target instanceof Element ? event.target.closest('.host-minimap') : null
+  if (!(root instanceof HTMLElement)) return
+  event.preventDefault()
+  root.focus({ preventScroll: true })
+  state.minimapDrag = { pointerId: event.pointerId, root }
+  root.setPointerCapture(event.pointerId)
+  moveHostMinimap(event)
+})
+app.addEventListener('pointermove', moveHostMinimap)
+app.addEventListener('pointerup', endHostMinimapDrag)
+app.addEventListener('pointercancel', endHostMinimapDrag)
+app.addEventListener('keydown', hostMinimapKeyDown)
 
 app.addEventListener('pointerdown', event => {
   const viewport = canvasViewport(event.target)
@@ -5399,6 +5578,7 @@ if (typeof HOST_DATA_MODE !== 'undefined' && !HOST_DATA_MODE) {
 let serpentineResizeTimer = 0
 window.addEventListener('resize', () => {
   syncCanvasViewport({ immediate: true })
+  renderHostMinimap()
   if (state.layoutMode !== 'serpentine') return
   window.clearTimeout(serpentineResizeTimer)
   serpentineResizeTimer = window.setTimeout(() => {
