@@ -109,6 +109,19 @@ const readScopeMode = () => {
 const persistScopeMode = mode => {
   try { localStorage.setItem(SCOPE_MODE_KEY, mode) } catch { /* Private browsing may disable local storage. */ }
 }
+// The dock remounts its iframe when the host changes Session. Keep the last
+// card the reader chose for the lifetime of this browser tab so Locate can
+// still return to it after that remount.
+const LAST_SELECTED_CARD_KEY = 'dsh-synapse:last-selected-card:v1'
+const readLastSelectedCard = () => {
+  try {
+    const value = sessionStorage.getItem(LAST_SELECTED_CARD_KEY)
+    return typeof value === 'string' && value !== '' ? value : null
+  } catch { return null }
+}
+const persistLastSelectedCard = cardId => {
+  try { sessionStorage.setItem(LAST_SELECTED_CARD_KEY, cardId) } catch { /* storage may be unavailable */ }
+}
 const readLayoutMode = () => {
   try {
     const stored = localStorage.getItem(LAYOUT_MODE_KEY)
@@ -134,7 +147,7 @@ const DETAIL_PAGE_MESSAGES = 40
 // and the map draws its own sidebar toggle (there is no host overlay to cover).
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
-  summaries: [], workspace: null, activeId: null, selectedCardId: null, mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
+  summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -285,6 +298,12 @@ function persistCollapsedCards() {
 
 function persistQuickPhrases() {
   try { localStorage.setItem(QUICK_PHRASES_KEY, JSON.stringify(state.quickPhrases)) } catch { /* Private browsing may disable local storage. */ }
+}
+
+function rememberSelectedCard(cardId) {
+  state.selectedCardId = cardId
+  state.lastSelectedCardId = cardId
+  persistLastSelectedCard(cardId)
 }
 
 function rememberCardPosition(cardId, position, aliases = []) {
@@ -3338,7 +3357,9 @@ function focusActiveCard({ preferSelection = false } = {}) {
   const draft = state.draft === null ? undefined
     : state.draft.kind === 'new' ? { position: { x: 86, y: 82 } } : draftPlacement(cards)
   const activeCards = state.activeId === null || state.activeId === undefined ? [] : cards.filter(card => card.dshThreadId === state.activeId)
-  const selected = preferSelection ? cards.find(card => card.id === state.selectedCardId) : undefined
+  const selected = preferSelection
+    ? cards.find(card => card.id === state.selectedCardId) ?? cards.find(card => card.id === state.lastSelectedCardId)
+    : undefined
   const card = selected ?? draft ?? activeCards.at(-1) ?? cards[0]
   if (card === undefined) return
   const { x: left, y: top } = card.position
@@ -3664,7 +3685,7 @@ app.addEventListener('click', async event => {
     const cardId = card.dataset.cardId
     if (cardId === undefined) return
     state.activeId = thread.id
-    state.selectedCardId = cardId
+    rememberSelectedCard(cardId)
     state.error = ''
     render()
     void loadThreadHistory(thread)

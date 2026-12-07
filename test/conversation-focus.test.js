@@ -37,6 +37,12 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   const frames = []
   const posts = []
   const bodyRequests = []
+  const sessionStore = new Map()
+  const sessionStorage = {
+    getItem: key => (sessionStore.has(key) ? sessionStore.get(key) : null),
+    setItem: (key, value) => { sessionStore.set(key, String(value)) },
+    removeItem: key => { sessionStore.delete(key) },
+  }
   // The map no longer renders a card inspector: nothing may open one.
   const inspectorCalls = []
   const viewport = new HTMLElement()
@@ -88,6 +94,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     persistCardPositions() {},
     persistScopeMode() {},
     localStorage: { setItem() {} },
+    sessionStorage,
     pointerDownPosition: null,
     render() {
       rendered = context.renderCanvas()
@@ -98,6 +105,8 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     cacheSource,
     // The page's own `?embed=1` switch: a standalone map is not embedded.
     snippet('const EMBEDDED =', 'const state = '),
+    snippet('const LAST_SELECTED_CARD_KEY =', 'const readLayoutMode ='),
+    snippet('function rememberSelectedCard(', 'function rememberCardPosition('),
     snippet('function resetCanvasCamera(', 'async function api('),
     snippet('function visibleThreads(', 'function persistedMessagesFor('),
     snippet('function sessionSignature(', 'function workspaceChoices('),
@@ -116,7 +125,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   ].join('\n'), context)
   context.render()
   return {
-    context, state: context.state, posts, bodyRequests, viewport, inspectorCalls,
+    context, state: context.state, posts, bodyRequests, viewport, inspectorCalls, sessionStorage,
     get html() { return rendered },
     render: () => context.render(),
     drainFrames() { while (frames.length) frames.shift()() },
@@ -163,6 +172,20 @@ test('fit includes unmounted scope cards; fitting or centering selection preserv
   assert.equal(h.state.zoom, zoom)
   assert.equal(h.state.canvasCamera.x, 500 - 1955 * zoom)
   assert.deepEqual(plain(h.state.canvasCards), positions)
+})
+
+test('locate returns to the last selected card after the current selection is cleared', () => {
+  const h = harness()
+  h.state.canvasCards = [
+    { id: 'near', dshThreadId: 'root', position: { x: 0, y: 0 } },
+    { id: 'middle', dshThreadId: 'root', position: { x: 500, y: 0 } },
+    { id: 'far', dshThreadId: 'root', position: { x: 1800, y: 1000 } },
+  ]
+  h.state.selectedCardId = null
+  h.state.lastSelectedCardId = 'near'
+  h.context.focusActiveCard({ preferSelection: true })
+  assert.equal(h.state.canvasCamera.x, 500 - 155 * h.state.zoom)
+  assert.equal(h.state.canvasCamera.y, 350 - 138 * h.state.zoom)
 })
 
 test('focus includes every turn and nested forks without moving cards or filtering the sidebar list', async () => {
@@ -213,6 +236,8 @@ test('canvas branch clicks locate the turn in the native conversation without op
   const card = h.state.canvasCards.find(card => card.dshThreadId === 'child')
   await h.clickCard(card)
   assert.equal(h.state.activeId, 'child')
+  assert.equal(h.state.lastSelectedCardId, card.id)
+  assert.equal(h.sessionStorage.getItem('dsh-synapse:last-selected-card:v1'), card.id)
   assert.equal(h.state.focusedThreadId, 'root')
   // The native transcript is the only reading surface: the card asks the Host
   // to select its Session and scroll to that turn, and opens nothing here.
