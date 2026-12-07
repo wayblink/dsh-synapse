@@ -8,6 +8,8 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./frame": "./dist/frame/index.html",
+    "./frame/protocol.json": "./dist/frame/protocol.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -17,6 +19,9 @@
     "client.js",
     "app.js",
     "browser-cache.js",
+    "host-data.js",
+    "host-frame.css",
+    "dist/frame",
     "deepseek-mark.svg",
     "styles.css",
     "docs",
@@ -25,7 +30,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node --check index.js && node --check session-bodies.js && node --check client.js && node --check browser-cache.js && node --check app.js",
+    "build": "node --check index.js && node --check session-bodies.js && node --check client.js && node --check browser-cache.js && node --check host-data.js && node --check app.js && node scripts/build-frame.mjs",
     "prepare": "pnpm run build",
     "test": "node --test test/*.test.js"
   },

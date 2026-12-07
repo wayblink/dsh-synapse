@@ -1,0 +1,193 @@
+/* Host-data skin. All colors come from civil tokens sent over map:theme; the
+   initial system-keyword fallbacks only keep the pre-init shell readable. */
+:root {
+  --map-page: Canvas;
+  --map-panel: ButtonFace;
+  --map-panel-soft: color-mix(in srgb, var(--map-panel) 94%, CanvasText 6%);
+  --map-panel-raised: ButtonFace;
+  --map-text: CanvasText;
+  --map-text-strong: CanvasText;
+  --map-text-secondary: color-mix(in srgb, var(--map-text) 72%, var(--map-page) 28%);
+  --map-text-muted: color-mix(in srgb, var(--map-text) 55%, var(--map-page) 45%);
+  --map-border: color-mix(in srgb, var(--map-text) 18%, var(--map-panel) 82%);
+  --map-border-strong: color-mix(in srgb, var(--map-text) 32%, var(--map-panel) 68%);
+  --map-accent: Highlight;
+  --map-accent-strong: Highlight;
+  --map-accent-soft: color-mix(in srgb, var(--map-accent) 12%, var(--map-panel));
+  --map-accent-border: color-mix(in srgb, var(--map-accent) 45%, var(--map-panel) 55%);
+  --map-danger: CanvasText;
+  --map-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --map-font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color-scheme: var(--map-color-scheme, light);
+  font-family: var(--map-font-sans);
+  color: var(--map-text);
+  background: var(--map-page);
+}
+
+html, body, #app { width: 100%; height: 100%; margin: 0; }
+body { min-width: 0; overflow: hidden; background: var(--map-page); color: var(--map-text); font-family: var(--map-font-sans); }
+button, select, textarea { font: inherit; }
+.host-shell { display: block; width: 100%; height: 100dvh; overflow: hidden; background: var(--map-page); color: var(--map-text); }
+.host-shell .main-stage { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; background: var(--map-page); color: var(--map-text); }
+.host-shell .canvas-viewport,
+.host-shell .canvas-content { background: var(--map-page); }
+.host-shell .canvas-viewport { cursor: auto; }
+.host-shell .canvas-viewport:focus { outline: none; }
+.host-shell .canvas-viewport:focus-visible { outline: 2px solid var(--map-accent-border); outline-offset: -2px; }
+.host-shell .connectors path { stroke: var(--map-border-strong); }
+.host-shell .connectors path.active-connector { stroke: var(--map-accent); }
+.host-shell .canvas-controls button,
+.host-shell .canvas-action-menu button,
+.host-shell .host-toolbar button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--map-text-secondary);
+}
+.host-shell .canvas-controls button:hover,
+.host-shell .canvas-action-menu button:hover,
+.host-shell .canvas-action-menu button:focus,
+.host-shell .host-toolbar button:hover {
+  background: var(--map-panel-soft);
+  color: var(--map-text-strong);
+}
+.host-shell .canvas-controls button[aria-pressed="true"],
+.host-shell .host-toolbar button[aria-pressed="true"] {
+  background: var(--map-accent-soft);
+  color: var(--map-accent-strong);
+}
+.host-shell .canvas-controls button:focus-visible,
+.host-shell .host-toolbar button:focus-visible,
+.host-shell .host-card button:focus-visible,
+.host-shell .host-list-row button:focus-visible {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 2px;
+}
+.host-shell .canvas-control-group,
+.host-shell .canvas-top-row,
+.host-shell .synapse-select-menu,
+.host-shell .settings-dialog {
+  border-color: var(--map-border);
+  background: var(--map-panel);
+  color: var(--map-text);
+}
+.host-shell .canvas-top-row,
+.host-shell .canvas-top-row .canvas-layout-switch,
+.host-shell .canvas-top-row .canvas-layout-switch button[aria-pressed="true"],
+.host-shell .canvas-controls .canvas-more-button { box-shadow: none; backdrop-filter: none; }
+.host-shell .canvas-control-divider,
+.host-shell .toolbar-zone + .toolbar-zone { border-color: var(--map-border); }
+.host-shell .canvas-control-divider { background: var(--map-border); }
+.host-shell .canvas-action-menu kbd { color: var(--map-text-muted); }
+.host-shell .canvas-action-menu button[aria-checked="true"] { color: var(--map-accent-strong); }
+.host-shell .canvas-menu-separator { background: var(--map-border); }
+.host-shell .synapse-select-menu { box-shadow: none; }
+.host-shell .synapse-select-option[aria-selected="true"] { background: var(--map-accent-soft); color: var(--map-accent-strong); }
+.host-shell .synapse-select-option.is-active { background: var(--map-panel-soft); box-shadow: inset 0 0 0 1px var(--map-border); }
+
+.host-toolbar { flex: none; overflow-x: auto; scrollbar-width: none; }
+.host-toolbar::-webkit-scrollbar { display: none; }
+.host-scope-switch button { min-height: 30px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
+.host-shell .canvas-top-row .canvas-controls button { min-width: 30px; height: 30px; min-height: 30px; padding: 0 7px; }
+
+.host-shell .host-card[data-variant="standard"] { width: 284px; height: 220px; }
+.host-shell .host-card[data-variant="side"] { width: 250px; height: 190px; }
+.host-shell .host-card {
+  --thread-color: var(--map-accent);
+  border: 1px solid var(--map-border);
+  border-radius: 10px;
+  background: var(--map-panel);
+  box-shadow: none;
+  color: var(--map-text);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.host-shell .host-card:hover,
+.host-shell .host-card:focus-within { z-index: 3; border-color: var(--map-border-strong); box-shadow: none; }
+.host-shell .host-card::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: -1px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: transparent;
+  content: "";
+}
+.host-shell .host-card.is-active::before { background: var(--map-accent); }
+.host-shell .host-card.is-reading { background: var(--map-panel-soft); }
+.host-shell .host-card.selected { border-color: var(--map-accent-border); background: color-mix(in srgb, var(--map-accent-soft) 42%, var(--map-panel)); box-shadow: 0 0 0 2px var(--map-accent-border); }
+.host-shell .host-card .thread-card-head { gap: 7px; padding: 11px 12px 5px; }
+.host-shell .host-card .topic-dot { width: 7px; height: 7px; background: var(--map-accent); }
+.host-shell .host-card .thread-title { color: var(--map-text-strong); font-size: 14px; font-weight: 680; line-height: 1.35; }
+.host-shell .host-card .thread-title:hover { background: transparent; color: var(--map-text-strong); }
+.host-shell .host-card .thread-meta { gap: 6px; padding: 0 12px; color: var(--map-text-muted); font-size: 10px; line-height: 1.4; }
+.host-shell .host-card .thread-meta span + span::before { margin-right: 6px; color: var(--map-border-strong); }
+.host-shell .host-card .host-shell .host-card-status { display: inline-flex; align-items: center; gap: 3px; }
+.host-shell .host-card .host-shell .host-card-status i { font-style: normal; }
+.host-shell .host-card .status-running { color: var(--map-accent-strong); }
+.host-shell .host-card .status-failed { color: var(--map-danger); }
+.host-shell .host-card .status-cancelled,
+.host-shell .host-card .status-unanswered { color: var(--map-text-muted); }
+.host-shell .host-card .host-current-mark { margin-left: auto; color: var(--map-accent-strong); font-weight: 650; }
+.host-shell .host-card .host-current-mark::before { content: none; }
+.host-shell .host-card .thread-answer { margin: 7px 12px 9px; color: var(--map-text-secondary); font-size: 13px; line-height: 1.55; scrollbar-color: var(--map-border-strong) transparent; }
+.host-shell .host-card .host-shell .host-card-preview p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.host-shell .host-card .thread-answer-error { margin-top: 6px; color: var(--map-danger); font-size: 12px; font-weight: 600; }
+.host-shell .host-card .host-shell .host-card-results { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 10px 8px; border-top: 1px solid var(--map-border); }
+.host-shell .host-card .host-result-badge { min-height: 23px; border-color: var(--map-border); border-radius: 6px; background: var(--map-panel-soft); padding: 0 7px; color: var(--map-text-secondary); font-size: 10px; font-weight: 650; }
+.host-shell .host-card .host-result-badge:hover { border-color: var(--map-accent-border); background: var(--map-accent-soft); color: var(--map-accent-strong); }
+.host-shell .host-card .graph-fold-button,
+.host-shell .host-card .node-handle { border-color: var(--map-border); background: var(--map-panel); color: var(--map-text-secondary); }
+.host-shell .host-card .graph-fold-button:hover,
+.host-shell .host-card .node-handle:hover { border-color: var(--map-border-strong); background: var(--map-panel-soft); color: var(--map-text-strong); }
+.host-shell .host-card.card-overview { box-shadow: none; }
+.host-shell .host-card.card-overview .thread-card-head { padding: 11px 12px 5px; }
+.host-shell .host-card.card-overview .thread-title { font-size: 14px; line-height: 1.35; white-space: nowrap; -webkit-line-clamp: 1; }
+.host-shell .host-card.card-overview .thread-meta { font-size: 10px; }
+.host-shell .host-card.card-overview .thread-answer { font-size: 13px; line-height: 1.55; }
+
+.host-list-view { min-height: 0; flex: 1; overflow-y: auto; padding: 8px 10px 24px; background: var(--map-page); }
+.host-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-left: calc(var(--list-depth, 0) * 14px); border-bottom: 1px solid var(--map-border); }
+.host-list-row.is-active { box-shadow: inset 2px 0 0 var(--map-accent); }
+.host-list-row.is-reading { background: var(--map-panel-soft); }
+.host-list-row.selected { background: var(--map-accent-soft); }
+.host-list-select { display: flex; min-width: 0; align-items: flex-start; gap: 9px; border: 0; background: transparent; padding: 11px 8px; color: var(--map-text); text-align: left; }
+.host-list-select:hover { background: transparent; color: var(--map-text-strong); }
+.host-list-marker { width: 16px; flex: none; color: var(--map-text-muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.host-list-row.is-active .host-list-marker { color: var(--map-accent-strong); }
+.host-list-copy { display: grid; min-width: 0; gap: 3px; }
+.host-list-copy strong { overflow: hidden; color: var(--map-text-strong); font-size: 13px; font-weight: 650; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.host-list-copy small { overflow: hidden; color: var(--map-text-muted); font-size: 11px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.host-list-results { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-right: 6px; }
+.host-list-results .host-result-badge { min-height: 22px; padding: 0 6px; }
+
+.host-loading { display: grid; height: 100%; place-content: center; justify-items: center; gap: 8px; padding: 32px; color: var(--map-text-secondary); text-align: center; }
+.host-loading strong { color: var(--map-text-strong); font-size: 14px; }
+.host-loading p { margin: 0; color: var(--map-text-muted); font-size: 12px; }
+.host-skeleton { display: flex; gap: 12px; margin-bottom: 12px; }
+.host-skeleton i { display: block; width: 150px; height: 96px; border: 1px solid var(--map-border); border-radius: 10px; background: var(--map-panel-soft); }
+.host-empty { position: absolute; inset: 56px 20px 40px; display: grid; place-items: center; padding: 24px; color: var(--map-text-secondary); font-size: 13px; text-align: center; pointer-events: none; }
+.host-empty strong { max-width: 280px; font-weight: 500; line-height: 1.7; }
+.host-single-hint { position: absolute; right: 16px; bottom: 18px; left: 16px; color: var(--map-text-muted); font-size: 11px; text-align: center; pointer-events: none; }
+.host-shell .region-status { border-color: var(--map-border); background: var(--map-panel); color: var(--map-text-secondary); box-shadow: none; }
+.host-shell .region-status i { border-color: var(--map-accent-soft); border-top-color: var(--map-accent); }
+.host-shell .status-message.host-error { border-color: var(--map-danger); background: var(--map-panel); color: var(--map-danger); box-shadow: none; }
+.host-shell .settings-dialog { background: var(--map-panel); color: var(--map-text); box-shadow: none; }
+.host-shell .settings-head,
+.host-shell .settings-foot { border-color: var(--map-border); }
+.host-shell .settings-head h2,
+.host-shell .shortcut-table :is(th, td) { color: var(--map-text); }
+.host-shell .shortcut-table :is(th, td) { border-color: var(--map-border); }
+.host-shell .settings-head button { color: var(--map-text-muted); }
+.host-shell .settings-body p { color: var(--map-text-secondary); }
+
+@media (max-width: 520px) {
+  .host-toolbar { padding: 6px; }
+  .host-shell .canvas-top-row .toolbar-zone + .toolbar-zone { padding-left: 5px; }
+  .host-skeleton i { width: 92px; height: 76px; }
+  .host-list-view { padding-right: 6px; padding-left: 6px; }
+}
+
+[data-reduced-motion="true"] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

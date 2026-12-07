@@ -36,7 +36,19 @@ corepack pnpm pack
 npm pack --dry-run --json
 ```
 
-The package has no generated build output. `build` runs `node --check` over `index.js`, `client.js`, and `app.js`.
+The package has no transpilation step. `build` syntax-checks the browser sources and generates the standalone host-data frame in `dist/frame/` (`index.html`, `frame.js`, `frame.css`, `protocol.json`). The generated files are committed so civil-forest can copy a fixed frame version without installing or running the DSH plugin.
+
+## Host-data frame
+
+`dsh-synapse/frame` exports `dist/frame/index.html`. The frame speaks the version 1 `SessionMapSnapshot` protocol, accepts data only from `window.parent` at the same origin, and never calls DSH APIs or starts the DSH projection poll. The parent owns session data and selection; the frame owns camera, layout, collapse and list state and reports changes through `map:view-changed`.
+
+Run the optional real-browser smoke probe (Chrome/Chromium; set `CHROME_PATH` when needed):
+
+```powershell
+node scripts/smoke-host-frame.mjs
+```
+
+It serves the four generated assets on a temporary loopback port, drives the ready/init handshake, checks fixed card sizes and plain-text rendering, verifies stale epoch/revision rejection and full-snapshot replacement, and asserts that the iframe requests no resource beyond its initial HTML/CSS/JS.
 
 ## GitHub Actions
 

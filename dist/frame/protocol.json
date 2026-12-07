@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-synapse.invalid/protocol/session-map/v1.json",
+  "title": "SessionMapSnapshot",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "version",
+    "epoch",
+    "revision",
+    "session",
+    "cards",
+    "edges",
+    "activePath",
+    "selectedCardId",
+    "readingCardId"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "epoch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "parentId",
+          "sourceNodeId",
+          "responseNodeId",
+          "kind",
+          "variant",
+          "title",
+          "answerPreview",
+          "createdAt",
+          "status",
+          "latestRunId",
+          "results"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceNodeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "responseNodeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "followup",
+              "side"
+            ]
+          },
+          "variant": {
+            "enum": [
+              "standard",
+              "side"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "answerPreview": {
+            "type": "string",
+            "maxLength": 280
+          },
+          "errorPreview": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "running",
+              "waiting_input",
+              "failed",
+              "cancelled",
+              "unanswered"
+            ]
+          },
+          "latestRunId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": [
+                "kind",
+                "runId"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "runId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "from",
+          "to",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "dialogue",
+              "branch",
+              "side"
+            ]
+          }
+        }
+      }
+    },
+    "activePath": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "selectedCardId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "readingCardId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "viewState": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "version",
+        "camera",
+        "positions",
+        "collapsedIds",
+        "selectedCardId",
+        "scopeMode",
+        "layoutMode",
+        "listMode"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "zoom"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "zoom": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 4
+            }
+          }
+        },
+        "positions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y"
+            ],
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "collapsedIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "selectedCardId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scopeMode": {
+          "enum": [
+            "session",
+            "branch"
+          ]
+        },
+        "layoutMode": {
+          "enum": [
+            "vertical",
+            "horizontal",
+            "serpentine"
+          ]
+        },
+        "listMode": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

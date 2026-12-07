@@ -1,5 +1,7 @@
 const app = document.querySelector('#app')
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+const HOST_DATA_MODE = globalThis.__SYNAPSE_HOST_DATA__ === true
+let hostBridge = null
 const LEGACY_CARD_POSITIONS_KEY = 'dsh-synapse:card-positions'
 const CARD_POSITIONS_KEY = 'dsh-synapse:card-positions:v3'
 const COLLAPSED_CARDS_KEY = 'dsh-synapse:collapsed-cards:v1'
@@ -64,18 +66,21 @@ function normalizeQuickPhrases(value) {
   return phrases
 }
 const savedQuickPhrases = (() => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return []
   try {
     const stored = localStorage.getItem(QUICK_PHRASES_KEY)
     return stored === null ? [...DEFAULT_QUICK_PHRASES] : normalizeQuickPhrases(JSON.parse(stored))
   } catch { return [...DEFAULT_QUICK_PHRASES] }
 })()
 const savedBranchAnchors = (() => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return []
   try {
     const value = JSON.parse(localStorage.getItem('dsh-synapse:branch-anchors') ?? '[]')
     return Array.isArray(value) ? value.filter(item => Array.isArray(item) && typeof item[0] === 'string' && typeof item[1] === 'string') : []
   } catch { return [] }
 })()
 const savedCardPositions = (() => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return []
   try {
     // Drop formats that were never persisted; the current key stores drags.
     localStorage.removeItem(LEGACY_CARD_POSITIONS_KEY)
@@ -85,6 +90,7 @@ const savedCardPositions = (() => {
   } catch { return [] }
 })()
 const savedCollapsedCards = (() => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return []
   try {
     const value = JSON.parse(localStorage.getItem(COLLAPSED_CARDS_KEY) ?? '[]')
     return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
@@ -101,12 +107,14 @@ const SCOPE_MODE_KEY = 'dsh-synapse:scope-mode:v1'
 const SCOPE_MODES = ['conversation', 'workspace']
 const DEFAULT_SCOPE_MODE = 'conversation'
 const readScopeMode = () => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return DEFAULT_SCOPE_MODE
   try {
     const stored = localStorage.getItem(SCOPE_MODE_KEY)
     return SCOPE_MODES.includes(stored) ? stored : DEFAULT_SCOPE_MODE
   } catch { return DEFAULT_SCOPE_MODE }
 }
 const persistScopeMode = mode => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   try { localStorage.setItem(SCOPE_MODE_KEY, mode) } catch { /* Private browsing may disable local storage. */ }
 }
 // The dock remounts its iframe when the host changes Session. Keep the last
@@ -114,21 +122,25 @@ const persistScopeMode = mode => {
 // still return to it after that remount.
 const LAST_SELECTED_CARD_KEY = 'dsh-synapse:last-selected-card:v1'
 const readLastSelectedCard = () => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return null
   try {
     const value = sessionStorage.getItem(LAST_SELECTED_CARD_KEY)
     return typeof value === 'string' && value !== '' ? value : null
   } catch { return null }
 }
 const persistLastSelectedCard = cardId => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   try { sessionStorage.setItem(LAST_SELECTED_CARD_KEY, cardId) } catch { /* storage may be unavailable */ }
 }
 const readLayoutMode = () => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return DEFAULT_LAYOUT_MODE
   try {
     const stored = localStorage.getItem(LAYOUT_MODE_KEY)
     return LAYOUT_MODES.includes(stored) ? stored : DEFAULT_LAYOUT_MODE
   } catch { return DEFAULT_LAYOUT_MODE }
 }
 const persistLayoutMode = mode => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   try { localStorage.setItem(LAYOUT_MODE_KEY, mode) } catch { /* Private browsing may disable local storage. */ }
 }
 const CAMERA_INSET_X = 56
@@ -147,13 +159,14 @@ const DETAIL_PAGE_MESSAGES = 40
 // and the map draws its own sidebar toggle (there is no host overlay to cover).
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
-  summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
+  summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: HOST_DATA_MODE || EMBEDDED, hostToggleVisible: !HOST_DATA_MODE && !EMBEDDED,
+  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false,
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
   // Message bodies are not part of the workspace payload; they are fetched per
   // screenful and cached here (issue #42).
-  bodyFailures: new Set(), mapVisible: window.parent === window || EMBEDDED,
+  bodyFailures: new Set(), mapVisible: HOST_DATA_MODE || window.parent === window || EMBEDDED,
   archivedSessionIds: new Set(),
   draft: null, error: '', workspaceLoad: 0, workspaceLoadOwner: null, workspaceLoadBusy: false, workspaceFingerprint: null, workspaceSummariesSignature: null, workspaceDshSignature: null, workspacesSignature: null, branchAnchors: new Map(savedBranchAnchors), cardPositions: new Map(savedCardPositions), collapsedCardIds: new Set(savedCollapsedCards), quickPhrases: savedQuickPhrases, quickPhraseEditorOpen: false,
   dragging: false, canvasGesture: false, canvasRefreshAfter: 0, canvasViewInitialized: false, canvasCamera: { x: 0, y: 0 }, mapCardSessionSwitches: new Set(),
@@ -282,16 +295,19 @@ function releaseRenderedBodies() {
 }
 
 function rememberBranchAnchor(sessionId, cardId) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   invalidateCanvasGraph()
   state.branchAnchors.set(sessionId, cardId)
   try { localStorage.setItem('dsh-synapse:branch-anchors', JSON.stringify([...state.branchAnchors])) } catch { /* Private browsing may disable local storage. */ }
 }
 
 function persistCardPositions() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { notifyHostViewChanged(); return }
   try { localStorage.setItem(CARD_POSITIONS_KEY, JSON.stringify([...state.cardPositions])) } catch { /* Private browsing may disable local storage. */ }
 }
 
 function persistCollapsedCards() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { notifyHostViewChanged(); return }
   invalidateCanvasGraph()
   try { localStorage.setItem(COLLAPSED_CARDS_KEY, JSON.stringify([...state.collapsedCardIds])) } catch { /* Private browsing may disable local storage. */ }
 }
@@ -316,6 +332,7 @@ function resetCardPositions() {
   invalidateCanvasGraph()
   state.cardPositions.clear()
   persistCardPositions()
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   try {
     localStorage.removeItem(LEGACY_CARD_POSITIONS_KEY)
     localStorage.removeItem('dsh-synapse:card-positions:v2')
@@ -341,6 +358,7 @@ function setLayoutMode(mode) {
 }
 
 async function api(path, options = {}) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) throw new Error('host-data 模式不允许请求 DSH API')
   // Call sites use the server's logical /synapse namespace. Resolve requests
   // inside this map document so a prefix-stripping proxy keeps its public path.
   const url = new URL(path.replace(/^\/synapse\//, ''), document.baseURI)
@@ -351,10 +369,12 @@ async function api(path, options = {}) {
 }
 
 function post(type, payload = {}) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (window.parent !== window) window.parent.postMessage({ source: 'dsh-synapse', type, ...payload }, window.location.origin)
 }
 
 function dshRpc(type, payload = {}) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return Promise.reject(new Error('host-data 模式不允许 DSH RPC'))
   if (window.parent === window) return Promise.reject(new Error('请从 DSH 页面打开 Synapse 后再操作会话'))
   const requestId = crypto.randomUUID()
   post(type, { requestId, ...payload })
@@ -854,49 +874,69 @@ function renderMarkdown(text, cache = true) {
   return rendered
 }
 
-function overlapsCard(position, other) {
-  return position.x < other.x + CARD_WIDTH && position.x + CARD_WIDTH > other.x
-    && position.y < other.y + CARD_HEIGHT && position.y + CARD_HEIGHT > other.y
+function overlapsCard(position, other, width = CARD_WIDTH, height = CARD_HEIGHT, otherWidth = width, otherHeight = height) {
+  return position.x < other.x + otherWidth && position.x + width > other.x
+    && position.y < other.y + otherHeight && position.y + height > other.y
 }
 
-function firstAvailableCardPosition(position, occupied) {
+function cardWidth(card) {
+  return card?.hostCard === true && Number.isFinite(card.width) ? card.width : CARD_WIDTH
+}
+
+function cardHeight(card) {
+  return card?.hostCard === true && Number.isFinite(card.height) ? card.height : CARD_HEIGHT
+}
+
+function firstAvailableCardPosition(position, occupied, size = {}) {
+  const width = size.width ?? CARD_WIDTH
+  const height = size.height ?? CARD_HEIGHT
   const candidate = { x: Math.round(position.x), y: Math.max(82, Math.round(position.y)) }
   while (true) {
-    const collisions = occupied.filter(other => overlapsCard(candidate, other))
+    const collisions = occupied.filter(other => overlapsCard(candidate, other, width, height, other.width ?? width, other.height ?? height))
     if (collisions.length === 0) return candidate
-    candidate.y = Math.max(...collisions.map(other => other.y + CARD_HEIGHT + CARD_GAP_Y))
+    candidate.y = Math.max(...collisions.map(other => other.y + (other.height ?? height) + CARD_GAP_Y))
   }
 }
 
-function connectorPathBetween(fromPosition, toPosition) {
+function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = {}) {
+  const fromWidth = fromSize.width ?? CARD_WIDTH
+  const fromHeight = fromSize.height ?? CARD_HEIGHT
+  const toWidth = toSize.width ?? CARD_WIDTH
+  const toHeight = toSize.height ?? CARD_HEIGHT
   // Horizontal chains leave from the right edge; vertical chains and snake
   // rows leave from the bottom. The dominant delta picks the anchor pair.
   const horizontal = Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
   if (horizontal) {
-    const fromX = fromPosition.x + CARD_WIDTH
-    const fromY = fromPosition.y + CARD_HEIGHT / 2
+    const fromX = fromPosition.x + fromWidth
+    const fromY = fromPosition.y + fromHeight / 2
     const toX = toPosition.x
-    const toY = toPosition.y + CARD_HEIGHT / 2
+    const toY = toPosition.y + toHeight / 2
     const bend = Math.min(110, Math.max(36, Math.abs(toX - fromX) * .2))
     return `M ${fromX} ${fromY} C ${fromX + bend} ${fromY}, ${toX - bend} ${toY}, ${toX} ${toY}`
   }
-  const fromX = fromPosition.x + CARD_WIDTH / 2
-  const fromY = fromPosition.y + CARD_HEIGHT
-  const toX = toPosition.x + CARD_WIDTH / 2
+  const fromX = fromPosition.x + fromWidth / 2
+  const fromY = fromPosition.y + fromHeight
+  const toX = toPosition.x + toWidth / 2
   const toY = toPosition.y
   const bend = Math.min(110, Math.max(36, Math.abs(toY - fromY) * .2))
   return `M ${fromX} ${fromY} C ${fromX} ${fromY + bend}, ${toX} ${toY - bend}, ${toX} ${toY}`
 }
 
-function connectorPath(fromPosition, toPosition) {
-  return connectorPathBetween(fromPosition, toPosition)
+function connectorPath(fromCardOrPosition, toCardOrPosition) {
+  const fromCard = fromCardOrPosition?.position === undefined ? fromCardOrPosition : fromCardOrPosition.position
+  const toCard = toCardOrPosition?.position === undefined ? toCardOrPosition : toCardOrPosition.position
+  const fromSize = fromCardOrPosition?.position === undefined ? {} : fromCardOrPosition
+  const toSize = toCardOrPosition?.position === undefined ? {} : toCardOrPosition
+  return connectorPathBetween(fromCard, toCard, fromSize, toSize)
 }
 
 function connectorPathFromElements(fromCard, toCard) {
   const fromPosition = { x: Number.parseFloat(fromCard.style.left), y: Number.parseFloat(fromCard.style.top) }
   const toPosition = { x: Number.parseFloat(toCard.style.left), y: Number.parseFloat(toCard.style.top) }
   if (![fromPosition.x, fromPosition.y, toPosition.x, toPosition.y].every(Number.isFinite)) return null
-  return connectorPathBetween(fromPosition, toPosition)
+  const fromData = state.canvasCardsById?.get(fromCard.dataset.cardId)
+  const toData = state.canvasCardsById?.get(toCard.dataset.cardId)
+  return connectorPathBetween(fromPosition, toPosition, fromData ?? {}, toData ?? {})
 }
 
 function selectorValue(value) {
@@ -940,13 +980,14 @@ function refreshCardConnectors(cardId) {
   }
 }
 
-function serpentineMetrics(width) {
+function serpentineMetrics(width, cards) {
   const margin = 24
   const gapX = 28
+  const widestCard = Array.isArray(cards) && cards.length > 0 ? Math.max(...cards.map(card => card.width ?? CARD_WIDTH)) : CARD_WIDTH
   // Nearest column count, not floor: flooring left a wide pane with two columns
   // and a third of it empty. The zoom then fills the remaining slack exactly.
-  const columns = Math.max(1, Math.round((width - margin * 2 + gapX) / (CARD_WIDTH + gapX)))
-  const contentWidth = columns * CARD_WIDTH + (columns - 1) * gapX
+  const columns = Math.max(1, Math.round((width - margin * 2 + gapX) / (widestCard + gapX)))
+  const contentWidth = columns * widestCard + (columns - 1) * gapX
   const zoom = Math.max(.2, Math.min(1.5, (width - margin * 2) / contentWidth))
   return { columns, margin, gapX, zoom }
 }
@@ -958,7 +999,7 @@ function serpentineFitX(width, cards, zoom) {
   let right = -Infinity
   for (const card of cards) {
     left = Math.min(left, card.position.x)
-    right = Math.max(right, card.position.x + CARD_WIDTH)
+    right = Math.max(right, card.position.x + (card.width ?? CARD_WIDTH))
   }
   return Math.round((width - (right - left) * zoom) / 2 - left * zoom)
 }
@@ -981,11 +1022,11 @@ function initialCanvasCamera(cards) {
     let top = Infinity
     for (const card of cards) {
       left = Math.min(left, card.position.x)
-      right = Math.max(right, card.position.x + CARD_WIDTH)
+      right = Math.max(right, card.position.x + (card.width ?? CARD_WIDTH))
       top = Math.min(top, card.position.y)
     }
     const width = canvasViewportWidth()
-    const zoom = serpentineMetrics(width).zoom
+    const zoom = serpentineMetrics(width, cards).zoom
     state.zoom = zoom
     // The dock renders a control row along the top; keep the first row of cards
     // clear of it.
@@ -995,7 +1036,9 @@ function initialCanvasCamera(cards) {
   const draft = state.draft?.kind === 'new' ? { id: 'draft:new', position: { x: 86, y: 82 } } : draftPlacement(cards)
   // Focus the active conversation's latest turn, not its first: after many
   // rounds the canvas should open where work is happening, at the newest card.
-  const activeCards = state.activeId === null || state.activeId === undefined ? [] : cards.filter(card => card.dshThreadId === state.activeId)
+  const activeCards = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)
+    ? cards.filter(card => card.id === hostActiveEndpoint())
+    : state.activeId === null || state.activeId === undefined ? [] : cards.filter(card => card.dshThreadId === state.activeId)
   const active = activeCards.at(-1)
   const focus = draft ?? active ?? cards[0]
   const position = focus?.position
@@ -1020,10 +1063,10 @@ function placeConversationCards(cards) {
     candidate.x = Math.round(candidate.x)
     candidate.y = Math.max(82, Math.round(candidate.y))
     while (true) {
-      const collisions = occupied.query({ left: candidate.x, right: candidate.x + CARD_WIDTH, top: candidate.y, bottom: candidate.y + CARD_HEIGHT })
-        .filter(other => overlapsCard(candidate, other.position))
+      const collisions = occupied.query({ left: candidate.x, right: candidate.x + (card.width ?? CARD_WIDTH), top: candidate.y, bottom: candidate.y + (card.height ?? CARD_HEIGHT) })
+        .filter(other => overlapsCard(candidate, other.position, card.width ?? CARD_WIDTH, card.height ?? CARD_HEIGHT, other.width ?? CARD_WIDTH, other.height ?? CARD_HEIGHT))
       if (collisions.length === 0) break
-      candidate.y = Math.max(...collisions.map(other => other.position.y + CARD_HEIGHT + CARD_GAP_Y))
+      candidate.y = Math.max(...collisions.map(other => other.position.y + (other.height ?? CARD_HEIGHT) + CARD_GAP_Y))
     }
     card.position = candidate
     occupied.set(card)
@@ -1361,8 +1404,10 @@ function canvasConnectors(cards) {
   const links = cards.map(card => {
     const parent = card.parentId === null ? null : index.get(card.parentId)
     if (parent === undefined || parent === null) return ''
-    const active = card.dshThreadId === state.activeId && parent.dshThreadId === state.activeId ? ' active-connector' : ''
-    return `<path class="${active.trim()}" data-from="${escapeHtml(parent.id)}" data-to="${escapeHtml(card.id)}" d="${connectorPath(parent.position, card.position)}"></path>`
+    const active = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)
+      ? state.hostSnapshot?.activePath.includes(card.id) && state.hostSnapshot.activePath.includes(parent.id)
+      : card.dshThreadId === state.activeId && parent.dshThreadId === state.activeId ? ' active-connector' : ''
+    return `<path class="${active.trim()}" data-from="${escapeHtml(parent.id)}" data-to="${escapeHtml(card.id)}" d="${connectorPath(parent, card)}"></path>`
   })
   const placement = draftPlacement(cards)
   if (placement !== null) {
@@ -1372,6 +1417,15 @@ function canvasConnectors(cards) {
 }
 
 function conversationCard(card, graph, overview = false) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
+    return HostData.renderHostCard(card, graph, {
+      overview,
+      selectedId: state.selectedCardId,
+      activePath: new Set(state.hostSnapshot?.activePath ?? []),
+      readingCardId: state.hostSnapshot?.readingCardId ?? null,
+      collapsedIds: state.collapsedCardIds,
+    })
+  }
   if (!overview) card = hydratedCard(card)
   const selected = card.id === state.selectedCardId ? 'selected' : ''
   const source = card.parentId === null ? 'DSH 会话' : card.turnIndex === 0 ? 'DSH 分支' : '追问'
@@ -1665,6 +1719,23 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) close
 let activeCanvasMenu = null
 
 function canvasMenuOptions(kind) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
+    if (kind === 'scope') return [
+      { action: 'scope-conversation', label: '全会话', checked: state.hostScopeMode === 'session' },
+      { action: 'scope-workspace', label: '当前分支', checked: state.hostScopeMode === 'branch' },
+    ]
+    if (kind === 'more') return [
+      { action: 'fit-canvas', label: '适配画布', shortcut: 'Shift + 1', disabled: (state.canvasCards?.length ?? 0) === 0 },
+      { action: 'layout', label: '自动整理卡片', disabled: (state.canvasCards?.length ?? 0) === 0 },
+      { action: 'shortcut-help', label: '快捷键帮助', shortcut: '?' },
+    ]
+    if (kind === 'zoom') return [
+      { action: 'zoom-reset', label: '恢复 100%', shortcut: '0' },
+      { action: 'fit-canvas', label: '适配当前范围', shortcut: 'Shift + 1', disabled: (state.canvasCards?.length ?? 0) === 0 },
+      { action: 'fit-selected', label: '适配选中卡片', shortcut: 'Shift + 2', disabled: !state.canvasCardsById?.has(state.selectedCardId) },
+    ]
+    return []
+  }
   if (kind === 'scope') {
     const canFocus = state.workspace?.threads.some(thread => thread.id === state.activeId) === true
     return [
@@ -1688,6 +1759,7 @@ function canvasMenuOptions(kind) {
 }
 
 function canvasMenuScope() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return JSON.stringify([state.mode, state.hostSnapshot?.epoch, state.hostScopeMode, state.layoutMode, state.hostListMode])
   return JSON.stringify([state.mode, state.workspace?.id, state.focusedThreadId, state.scopeMode])
 }
 
@@ -1744,9 +1816,9 @@ function performCanvasAction(action) {
     case 'fit-canvas': fitCanvasCards(); break
     case 'fit-selected': fitCanvasCards(true); break
     case 'focus-active': focusActiveCard({ preferSelection: true }); break
-    case 'scope-conversation': return applyScopeMode('conversation')
-    case 'scope-workspace': return applyScopeMode('workspace')
-    case 'open-settings': openSettings(); break
+    case 'scope-conversation': return (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) ? (setHostScopeMode('session'), true) : applyScopeMode('conversation')
+    case 'scope-workspace': return (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) ? (setHostScopeMode('branch'), true) : applyScopeMode('workspace')
+    case 'open-settings': if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE) openSettings(); break
     case 'shortcut-help': openShortcutHelp(); break
     case 'layout':
       if (state.workspace !== null) {
@@ -1882,6 +1954,7 @@ function settingsControls() {
 }
 
 function openSettings() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (document.querySelector('.settings-dialog[open]')) return
   closeSelectMenu({ restoreFocus: false })
   cancelCanvasZoom()
@@ -2006,6 +2079,7 @@ function rememberSupportPrompt() {
 }
 
 function queueFirstUseSupportPrompt() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (supportPromptTimer !== 0 || !state.mapVisible || document.hidden || hasDismissedSupportPrompt()) return
   // The host first lays out its iframe while the overlay is still invisible.
   // Wait for that transition, and recheck visibility before opening a modal.
@@ -2016,6 +2090,7 @@ function queueFirstUseSupportPrompt() {
 }
 
 function openSupportPrompt() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (!state.mapVisible || document.hidden || hasDismissedSupportPrompt()
     || document.querySelector('dialog[open]') || activeCanvasGesture !== null
     || state.dragging || isEditableTarget(document.activeElement)) return
@@ -2123,7 +2198,268 @@ function cancelRegionWork() {
   regionDirtyCards.clear()
 }
 
+function notifyHostViewChanged() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && !HOST_DATA_MODE || state.hostReady !== true || hostBridge?.initialized !== true) return
+  hostBridge.viewChanged(hostViewState())
+}
+
+function hostViewState() {
+  return HostData.normalizeViewState({
+    camera: { ...state.canvasCamera, zoom: state.zoom },
+    positions: Object.fromEntries(state.cardPositions),
+    collapsedIds: [...state.collapsedCardIds],
+    selectedCardId: state.hostSnapshot?.selectedCardId ?? null,
+    scopeMode: state.hostScopeMode,
+    layoutMode: state.layoutMode,
+    listMode: state.hostListMode,
+  })
+}
+
+function hostActiveEndpoint(snapshot = state.hostSnapshot) {
+  if (snapshot === null) return null
+  const ids = new Set(snapshot.cards.map(card => card.id))
+  const activePath = snapshot.activePath.filter(id => ids.has(id))
+  return activePath.at(-1) ?? (ids.has(snapshot.readingCardId) ? snapshot.readingCardId : null)
+    ?? (ids.has(snapshot.selectedCardId) ? snapshot.selectedCardId : null)
+}
+
+function ensureHostCanvasGraph() {
+  if (canvasGraphCache?.workspace === state.workspace && canvasGraphCache.revision === canvasGraphRevision
+    && canvasGraphCache.hostScopeMode === state.hostScopeMode && canvasGraphCache.layoutMode === state.layoutMode) return
+  const allCards = new HostData.HostCardAdapter(state.hostSnapshot).adapt()
+  HostData.layoutHostCards(allCards, { mode: state.layoutMode, viewportWidth: canvasViewportWidth(), positions: state.cardPositions })
+  const scopedCards = HostData.hostScopedCards(allCards, state.hostSnapshot, state.hostScopeMode)
+  const graph = conversationGraphView(scopedCards)
+  const maxWidth = Math.max(...allCards.map(card => card.width), 1)
+  const maxHeight = Math.max(...allCards.map(card => card.height), 1)
+  const index = new SynapseCache.RegionIndex(1024, maxWidth, maxHeight)
+  const children = new Map()
+  for (const card of graph.cards) {
+    index.set(card)
+    if (card.parentId !== null) {
+      if (!children.has(card.parentId)) children.set(card.parentId, [])
+      children.get(card.parentId).push(card.id)
+    }
+  }
+  canvasGraphCache = {
+    workspace: state.workspace, revision: canvasGraphRevision, focusedThreadId: null,
+    hostScopeMode: state.hostScopeMode, layoutMode: state.layoutMode,
+    graph, index, children, byMessage: new Map(), latestByThread: new Map(),
+    allById: new Map(allCards.map(card => [card.id, card])),
+    scopeCardIds: new Set(scopedCards.map(card => card.id)), threadById: new Map(),
+  }
+  state.canvasCards = graph.cards
+  state.canvasCardsById = new Map(graph.cards.map(card => [card.id, card]))
+  state.canvasGraph = graph
+}
+
+function hostToolbar() {
+  const session = state.hostScopeMode === 'session'
+  return `<div class="canvas-top-row host-toolbar" data-morph-key="host-toolbar" role="toolbar" aria-label="会话地图工具栏">
+    <div class="toolbar-zone toolbar-actions host-scope-switch" role="group" aria-label="地图显示范围"><button type="button" data-action="host-scope-session" aria-pressed="${session}">全会话</button><button type="button" data-action="host-scope-branch" aria-pressed="${!session}">当前分支</button></div>
+    <div class="toolbar-zone toolbar-context">${layoutSwitch()}</div>
+    <div class="toolbar-zone toolbar-view">${canvasViewControls()}<button type="button" data-action="host-toggle-list" aria-pressed="${state.hostListMode}" title="${state.hostListMode ? '切换到地图' : '切换到列表'}">${state.hostListMode ? '地图' : '列表'}</button><div class="canvas-controls">${canvasMoreButton()}</div></div>
+  </div>`
+}
+
+function renderHostCanvas() {
+  if (state.hostSnapshot === null) {
+    return `<section class="host-loading" data-testid="map-loading" role="status" aria-live="polite"><div class="host-skeleton" aria-hidden="true"><i></i><i></i><i></i></div><strong>正在加载地图…</strong><p>等待宿主会话数据</p></section>`
+  }
+  ensureHostCanvasGraph()
+  const cards = state.canvasCards
+  if (state.inspectorCardId !== null) {
+    state.inspectorCardId = null
+    state.inspectorOpening = false
+  }
+  if (!state.canvasViewInitialized) {
+    state.canvasCamera = initialCanvasCamera(cards)
+    state.canvasViewInitialized = true
+    state.canvasNeedsCenter = true
+  }
+  const empty = cards.length === 0 ? '<div class="host-empty"><strong>先问一个问题，地图会随对话长出来。</strong></div>' : ''
+  const single = cards.length === 1 ? '<div class="host-single-hint">继续追问，分支会出现在这里</div>' : ''
+  const list = state.hostListMode
+    ? `<section class="host-list-view" aria-label="会话分支列表">${HostData.renderHostList(cards, state.hostSnapshot, state.collapsedCardIds)}</section>`
+    : `<section class="canvas-view host-canvas-view" data-morph-key="canvas">${hostToolbar()}<div class="canvas-viewport" data-testid="map-canvas" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.hostSnapshot.session.id)}" data-region-layer></div></div></div>${empty}${single}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div></section>`
+  const listToolbar = state.hostListMode ? hostToolbar() : ''
+  return `${listToolbar}${list}`
+}
+
+function renderHostFrame() {
+  if (!state.mapVisible || document.hidden) return
+  const view = renderHostCanvas()
+  morphInto(app, `<main class="synapse-shell host-shell">${state.hostError ? `<div class="host-error status-message" role="alert"><span>${escapeHtml(state.hostError)}</span><button data-action="dismiss-host-error" aria-label="关闭" title="关闭">×</button></div>` : ''}<section class="main-stage">${view}</section></main>`)
+  syncSelectControls(app)
+  syncCanvasMenus()
+  if (state.mode === 'canvas' && document.querySelector('.cards-layer')) {
+    syncCanvasDraft()
+    syncCanvasViewport({ immediate: true })
+  } else {
+    cancelRegionWork()
+    regionView = null
+    regionElements.clear()
+    state.mountedCardIds.clear()
+  }
+  syncCanvasInteraction()
+  if (state.canvasNeedsCenter === true) {
+    state.canvasNeedsCenter = false
+    queueActiveCardFocus()
+  }
+}
+
+function applyHostSnapshot(snapshot, { reset = false } = {}) {
+  const previousSessionId = state.hostSnapshot?.session.id ?? null
+  const switched = reset || previousSessionId !== snapshot.session.id
+  state.hostSnapshot = snapshot
+  state.workspace = { id: `host:${snapshot.session.id}`, title: snapshot.session.title, threads: [] }
+  state.activeId = snapshot.session.id
+  state.selectedCardId = snapshot.selectedCardId
+  state.hostError = ''
+  if (switched) {
+    state.cardPositions.clear()
+    state.collapsedCardIds.clear()
+    state.hostScopeMode = 'session'
+    state.hostListMode = false
+    state.zoom = 1
+    state.canvasCamera = { x: 0, y: 0 }
+    state.canvasViewInitialized = false
+    state.canvasNeedsCenter = false
+  } else {
+    const ids = new Set(snapshot.cards.map(card => card.id))
+    for (const id of state.cardPositions.keys()) if (!ids.has(id)) state.cardPositions.delete(id)
+    for (const id of state.collapsedCardIds) if (!ids.has(id)) state.collapsedCardIds.delete(id)
+  }
+  invalidateCanvasGraph()
+  render()
+  notifyHostViewChanged()
+}
+
+function hostInit({ snapshot, viewState }) {
+  state.hostReady = false
+  applyHostSnapshot(snapshot, { reset: true })
+  applyHostViewState(viewState, { initial: true })
+  state.hostReady = true
+  notifyHostViewChanged()
+}
+
+function hostUpdate(snapshot) {
+  applyHostSnapshot(snapshot)
+}
+
+function applyHostTheme({ tokens, dark, reducedMotion }) {
+  state.hostTheme = { dark: dark === true, reducedMotion: reducedMotion === true }
+  const root = document.documentElement
+  root.dataset.theme = dark === true ? 'dark' : 'light'
+  root.dataset.reducedMotion = reducedMotion === true ? 'true' : 'false'
+  for (const [name, value] of Object.entries(HostData.themeCssVariables(tokens, dark))) root.style.setProperty(name, value)
+}
+
+function applyHostViewState(viewState, { initial = false } = {}) {
+  const restored = HostData.normalizeViewState(viewState)
+  state.canvasCamera = { x: restored.camera.x, y: restored.camera.y }
+  state.zoom = restored.camera.zoom
+  state.cardPositions = new Map(Object.entries(restored.positions))
+  state.collapsedCardIds = new Set(restored.collapsedIds)
+  state.hostScopeMode = restored.scopeMode
+  state.layoutMode = restored.layoutMode
+  state.hostListMode = restored.listMode
+  state.canvasViewInitialized = true
+  state.canvasNeedsCenter = false
+  invalidateCanvasGraph()
+  render()
+  applyCanvasTransform()
+  syncCanvasViewport({ immediate: true })
+  if (!initial) notifyHostViewChanged()
+}
+
+function handleHostCommand({ type, payload }) {
+  if (type === 'fit') { fitCanvasCards(); return }
+  if (type === 'set-scope') { setHostScopeMode(payload.scopeMode ?? payload.mode); return }
+  if (type === 'set-layout') { setHostLayoutMode(payload.layoutMode ?? payload.mode); return }
+  if (type === 'focus-card') {
+    const card = canvasGraphCache?.allById.get(payload.cardId)
+    if (card === undefined) return
+    const byId = canvasGraphCache.allById
+    let parentId = card.parentId
+    const visited = new Set([card.id])
+    while (parentId !== null && !visited.has(parentId)) {
+      visited.add(parentId)
+      state.collapsedCardIds.delete(parentId)
+      parentId = byId.get(parentId)?.parentId ?? null
+    }
+    invalidateCanvasGraph()
+    render()
+    window.requestAnimationFrame(() => focusHostCard(card.id))
+    notifyHostViewChanged()
+  }
+}
+
+function focusHostCard(cardId) {
+  const card = canvasGraphCache?.allById.get(cardId)
+  const viewport = document.querySelector('.canvas-viewport')
+  if (card === undefined || !(viewport instanceof HTMLElement)) return
+  const bounds = viewport.getBoundingClientRect()
+  state.canvasCamera = {
+    x: bounds.width / 2 - (card.position.x + cardWidth(card) / 2) * state.zoom,
+    y: bounds.height / 2 - (card.position.y + cardHeight(card) / 2) * state.zoom,
+  }
+  applyCanvasTransform()
+  syncCanvasViewport({ immediate: true })
+  notifyHostViewChanged()
+}
+
+function setHostScopeMode(mode) {
+  if (!['session', 'branch'].includes(mode) || mode === state.hostScopeMode) return
+  state.hostScopeMode = mode
+  invalidateCanvasGraph()
+  render()
+  notifyHostViewChanged()
+}
+
+function setHostLayoutMode(mode) {
+  if (!LAYOUT_MODES.includes(mode) || mode === state.layoutMode) return
+  state.layoutMode = mode
+  state.cardPositions.clear()
+  state.zoom = 1
+  resetCanvasCamera()
+  render()
+  notifyHostViewChanged()
+}
+
+function toggleHostListMode() {
+  state.hostListMode = !state.hostListMode
+  render()
+  notifyHostViewChanged()
+}
+
+function selectHostCard(cardId) {
+  const card = cardId === null ? undefined : canvasGraphCache?.allById.get(cardId)
+  if (cardId !== null && card === undefined) return
+  state.selectedCardId = card?.id ?? null
+  state.error = ''
+  render()
+  if (card === undefined) hostBridge?.select(null)
+  else hostBridge?.locate(card)
+  notifyHostViewChanged()
+}
+
+function locateHostResult(cardId, runId) {
+  const card = canvasGraphCache?.allById.get(cardId)
+  if (card === undefined || !card.results.some(result => result.runId === runId)) return
+  state.selectedCardId = card.id
+  render()
+  hostBridge?.locate(card, runId)
+  notifyHostViewChanged()
+}
+
+function showHostFatalError(message) {
+  state.hostError = message
+  render()
+}
+
 function ensureCanvasGraph(threads) {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { ensureHostCanvasGraph(); return }
   if (canvasGraphCache?.workspace === state.workspace && canvasGraphCache.revision === canvasGraphRevision
     && canvasGraphCache.focusedThreadId === state.focusedThreadId) return
   // Lay out the complete workspace before filtering, so focusing never moves
@@ -2167,8 +2503,8 @@ function canvasWorldBounds(margin = 0) {
 }
 
 function cardIntersects(card, bounds) {
-  return card.position.x + CARD_WIDTH >= bounds.left && card.position.x <= bounds.right
-    && card.position.y + CARD_HEIGHT >= bounds.top && card.position.y <= bounds.bottom
+  return card.position.x + cardWidth(card) >= bounds.left && card.position.x <= bounds.right
+    && card.position.y + cardHeight(card) >= bounds.top && card.position.y <= bounds.bottom
 }
 
 // Throttle region planning independently of the camera's animation frame.
@@ -2205,7 +2541,7 @@ function planCanvasRegion() {
   const nearby = canvasGraphCache.index.query(expanded)
   const cx = (bounds.left + bounds.right) / 2
   const cy = (bounds.top + bounds.bottom) / 2
-  const distance = card => (card.position.x + CARD_WIDTH / 2 - cx) ** 2 + (card.position.y + CARD_HEIGHT / 2 - cy) ** 2
+  const distance = card => (card.position.x + cardWidth(card) / 2 - cx) ** 2 + (card.position.y + cardHeight(card) / 2 - cy) ** 2
   nearby.sort((a, b) => Number(cardIntersects(b, bounds)) - Number(cardIntersects(a, bounds)) || distance(a) - distance(b))
   const overview = state.zoom < OVERVIEW_ZOOM
   const limit = overview ? MAP_OVERVIEW_CARDS : MAP_DETAIL_CARDS
@@ -2303,8 +2639,10 @@ function refreshRegionConnectors() {
     const card = state.canvasCardsById.get(id)
     const parent = state.canvasCardsById.get(card?.parentId)
     if (!card || !parent) return
-    const active = card.dshThreadId === state.activeId && parent.dshThreadId === state.activeId
-    links.push(`<path data-morph-key="${escapeHtml(card.id)}" class="${active ? 'active-connector' : ''}" data-from="${escapeHtml(parent.id)}" data-to="${escapeHtml(card.id)}" d="${connectorPath(parent.position, card.position)}"></path>`)
+    const active = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)
+      ? state.hostSnapshot?.activePath.includes(card.id) && state.hostSnapshot.activePath.includes(parent.id)
+      : card.dshThreadId === state.activeId && parent.dshThreadId === state.activeId
+    links.push(`<path data-morph-key="${escapeHtml(card.id)}" class="${active ? 'active-connector' : ''}" data-from="${escapeHtml(parent.id)}" data-to="${escapeHtml(card.id)}" d="${connectorPath(parent, card)}"></path>`)
   }
   for (const card of regionView.cards) {
     add(card.id)
@@ -2324,6 +2662,14 @@ function refreshRegionConnectors() {
 function updateRegionStatus() {
   const status = document.querySelector('.region-status')
   if (!status || !regionView) return
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
+    const limited = regionView.total > regionView.cards.length
+    status.hidden = !limited && !regionView.overview
+    status.classList.toggle('is-loading', false)
+    status.querySelector('span').textContent = limited ? `当前区域显示 ${regionView.cards.length} 张卡片，请放大查看` : '概览模式'
+    status.querySelector('button').hidden = true
+    return
+  }
   let pending = 0
   let unavailable = 0
   for (const entry of bodyLoader.wanted.values()) {
@@ -2631,6 +2977,7 @@ function renderThread() {
 }
 
 function render() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { renderHostFrame(); return }
   if (!state.mapVisible || document.hidden) return
   // Remember the departing thread's scroll position per thread id, so
   // switching sessions restores each conversation's own place instead of
@@ -2734,6 +3081,7 @@ function render() {
  * opened detail view hydrates from the DSH session log.
  */
 function hydrateBodies() {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { bodyLoader.pause(); return }
   if (!state.mapVisible || document.hidden || state.workspaceLoadBusy) {
     bodyLoader.pause(); return
   }
@@ -2838,6 +3186,7 @@ function closeCardInspector({ animate = true } = {}) {
 function applyCanvasTransform() {
   const content = document.querySelector('.canvas-content')
   if (content instanceof HTMLElement) content.style.transform = `translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})`
+  notifyHostViewChanged()
 }
 
 // --- DOM morphing ---------------------------------------------------------
@@ -3287,7 +3636,8 @@ function focusActiveCard({ preferSelection = false } = {}) {
   const selected = preferSelection
     ? cards.find(card => card.id === state.selectedCardId) ?? cards.find(card => card.id === state.lastSelectedCardId)
     : undefined
-  const card = selected ?? draft ?? activeCards.at(-1) ?? cards[0]
+  const hostEndpoint = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) ? cards.find(card => card.id === hostActiveEndpoint()) ?? canvasGraphCache?.allById.get(hostActiveEndpoint()) : undefined
+  const card = selected ?? draft ?? hostEndpoint ?? activeCards.at(-1) ?? cards[0]
   if (card === undefined) return
   const { x: left, y: top } = card.position
   const bounds = viewport.getBoundingClientRect()
@@ -3296,11 +3646,12 @@ function focusActiveCard({ preferSelection = false } = {}) {
     // the block centred, instead of dragging one column off the pane.
     x: state.layoutMode === 'serpentine'
       ? serpentineFitX(bounds.width, cards, state.zoom)
-      : bounds.width / 2 - (left + CARD_WIDTH / 2) * state.zoom,
-    y: bounds.height / 2 - (top + CARD_HEIGHT / 2) * state.zoom,
+      : bounds.width / 2 - (left + cardWidth(card) / 2) * state.zoom,
+    y: bounds.height / 2 - (top + cardHeight(card) / 2) * state.zoom,
   }
   applyCanvasTransform()
   syncCanvasViewport()
+  notifyHostViewChanged()
 }
 
 function fitCanvasCards(selectedOnly = false) {
@@ -3313,8 +3664,8 @@ function fitCanvasCards(selectedOnly = false) {
   for (const card of cards) {
     left = Math.min(left, card.position.x)
     top = Math.min(top, card.position.y)
-    right = Math.max(right, card.position.x + CARD_WIDTH)
-    bottom = Math.max(bottom, card.position.y + CARD_HEIGHT)
+    right = Math.max(right, card.position.x + cardWidth(card))
+    bottom = Math.max(bottom, card.position.y + cardHeight(card))
   }
   const bounds = viewport.getBoundingClientRect()
   const zoom = Math.min(4, Math.max(.2, Math.min(Math.max(1, bounds.width - 96) / (right - left), Math.max(1, bounds.height - 96) / (bottom - top))))
@@ -3324,6 +3675,7 @@ function fitCanvasCards(selectedOnly = false) {
   applyCanvasTransform()
   syncCanvasViewport({ immediate: true })
   syncCanvasZoomLabel()
+  notifyHostViewChanged()
 }
 
 function openShortcutHelp() {
@@ -3334,7 +3686,18 @@ function openShortcutHelp() {
   const dialog = document.createElement('dialog')
   dialog.className = 'settings-dialog shortcut-dialog'
   dialog.setAttribute('aria-labelledby', 'synapse-shortcuts-title')
-  const rows = [
+  const rows = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) ? [
+    ['Space + 左键拖动', '临时平移画布'],
+    ['中键拖动 / 空白处拖动', '平移画布'],
+    ['滚轮 / Shift + 滚轮', '纵向 / 横向平移（默认）'],
+    ['Ctrl / ⌘ + 滚轮', '以鼠标位置缩放；触控板捏合也可缩放'],
+    ['标题拖动', '移动卡片'],
+    ['+ / − / 0', '中心缩放 / 恢复 100%'],
+    ['Shift + 1 / Shift + 2', '适配当前范围 / 适配选中卡片'],
+    ['F', '居中选中卡片或当前分支末轮，保持缩放'],
+    ['Esc', '取消手势 → 关闭菜单或弹窗'],
+    ['?', '打开此快捷键帮助'],
+  ] : [
     ['Space + 左键拖动', '临时平移画布'],
     ['中键拖动 / 空白处拖动', '平移画布'],
     ['滚轮 / Shift + 滚轮', '纵向 / 横向平移（默认）'],
@@ -3347,7 +3710,10 @@ function openShortcutHelp() {
     ['Ctrl / ⌘ + Enter', '发送消息（默认 Enter 换行）'],
     ['?', '打开此快捷键帮助'],
   ]
-  dialog.innerHTML = `<header class="settings-head"><h2 id="synapse-shortcuts-title">操作与快捷键</h2><button type="button" aria-label="关闭快捷键帮助" autofocus>×</button></header><div class="settings-body"><table class="shortcut-table"><tbody>${rows.map(([keys, label]) => `<tr><th scope="row"><kbd>${escapeHtml(keys)}</kbd></th><td>${escapeHtml(label)}</td></tr>`).join('')}</tbody></table><p>地图快捷键仅在地图获得焦点时生效。正文可拖选文字、双击选词；单击卡片打开阅读面板。滚轮和发送方式可在设置中调整。离开地图请点击顶部「对话」。</p></div>`
+  const helpCopy = (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)
+    ? '地图快捷键仅在地图获得焦点时生效。单击卡片回到正文对应轮次；地图不拥有会话数据，也不发送消息。'
+    : '地图快捷键仅在地图获得焦点时生效。正文可拖选文字、双击选词；单击卡片打开阅读面板。滚轮和发送方式可在设置中调整。离开地图请点击顶部「对话」。'
+  dialog.innerHTML = `<header class="settings-head"><h2 id="synapse-shortcuts-title">操作与快捷键</h2><button type="button" aria-label="关闭快捷键帮助" autofocus>×</button></header><div class="settings-body"><table class="shortcut-table"><tbody>${rows.map(([keys, label]) => `<tr><th scope="row"><kbd>${escapeHtml(keys)}</kbd></th><td>${escapeHtml(label)}</td></tr>`).join('')}</tbody></table><p>${helpCopy}</p></div>`
   dialog.querySelector('button').addEventListener('click', () => dialog.close())
   dialog.addEventListener('close', () => {
     dialog.remove()
@@ -3565,6 +3931,7 @@ app.addEventListener('keydown', event => {
 })
 
 app.addEventListener('dblclick', event => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (suppressCanvasClick || spacePan || state.mode !== 'canvas') return
   const title = event.target instanceof Element ? event.target.closest('.thread-title[data-action="select-card"]') : null
   if (!(title instanceof HTMLElement)) return
@@ -3587,6 +3954,34 @@ app.addEventListener('click', async event => {
   if (event.target instanceof Element && canvasViewport(event.target) !== null && event.detail > 0
     && (suppressCanvasClick || (event.target.closest('.thread-card') !== null && spacePan))) return
   const button = event.target.closest('[data-action]')
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
+    const action = button?.dataset.action
+    if (action === 'select-card') {
+      const cardId = button.dataset.card ?? event.target.closest('.host-card, .host-list-row')?.dataset.cardId ?? null
+      selectHostCard(cardId)
+      return
+    }
+    if (action === 'locate-result') { locateHostResult(button.dataset.card, button.dataset.run); return }
+    if (action === 'toggle-card-children' && button.dataset.card !== undefined) {
+      const cardId = button.dataset.card
+      state.collapsedCardIds.has(cardId) ? state.collapsedCardIds.delete(cardId) : state.collapsedCardIds.add(cardId)
+      invalidateCanvasGraph()
+      persistCollapsedCards()
+      render()
+      window.setTimeout(() => document.querySelector(`[data-action="toggle-card-children"][data-card="${selectorValue(cardId)}"]`)?.focus({ preventScroll: true }), 0)
+      return
+    }
+    if (action === 'host-scope-session') { setHostScopeMode('session'); return }
+    if (action === 'host-scope-branch') { setHostScopeMode('branch'); return }
+    if (action === 'host-toggle-list') { toggleHostListMode(); return }
+    if (action === 'set-layout') { setHostLayoutMode(button.dataset.layout); return }
+    if (action === 'dismiss-host-error') { state.hostError = ''; render(); return }
+    if (action !== undefined && performCanvasAction(action)) return
+    const card = event.target.closest('.host-card, .host-list-row')
+    if (card instanceof HTMLElement) { selectHostCard(card.dataset.cardId ?? null); return }
+    if (canvasViewport(event.target) instanceof HTMLElement && event.detail <= 1) selectHostCard(null)
+    return
+  }
   if (!(button instanceof HTMLElement) || button.dataset.action === 'select-card') {
     const card = event.target instanceof Element ? event.target.closest('.thread-card[data-thread]:not(.draft-card)') : null
     if (!(card instanceof HTMLElement)) {
@@ -3757,6 +4152,7 @@ app.addEventListener('change', event => {
 })
 app.addEventListener('input', event => { const input = event.target; if (input instanceof HTMLTextAreaElement && input.closest('[data-draft]') && state.draft !== null) state.draft.text = input.value })
 app.addEventListener('submit', event => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { event.preventDefault(); return }
   const form = event.target
   if (!(form instanceof HTMLFormElement)) return
   if (form.matches('[data-draft]')) { event.preventDefault(); void submitDraft(); return }
@@ -3770,6 +4166,7 @@ app.addEventListener('submit', event => {
 })
 
 window.addEventListener('message', event => {
+  if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) return
   if (event.origin !== window.location.origin || event.data?.source !== 'dsh-synapse') return
   const data = event.data
   if (data.type === 'synapse:escape') handleMapEscape()
@@ -3886,15 +4283,32 @@ window.addEventListener('message', event => {
   if (data.type === 'synapse:bridge-error') { settleRpc(data.requestId, undefined, new Error(data.message)); if (data.requestId === undefined) setError(data.message) }
 })
 
-post('synapse:request-current')
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { clearViewCaches(); state.liveReplies.clear(); hideSelectionFollowup(); releaseRenderedBodies() }
-  else if (state.mapVisible) { post('synapse:request-current'); render(); queueFirstUseSupportPrompt() }
-})
-window.addEventListener('pagehide', pauseMapBodies)
-window.addEventListener('pageshow', event => {
-  if (event.persisted && window.parent === window) { state.mapVisible = true; render(); queueFirstUseSupportPrompt() }
-})
+// DSH-only startup marker retained for source-level regression slices: post('synapse:request-current')
+if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) {
+  hostBridge = new HostData.HostFrameBridge({
+    onInit: hostInit,
+    onUpdate: hostUpdate,
+    onTheme: applyHostTheme,
+    onRestoreView: applyHostViewState,
+    onCommand: handleHostCommand,
+    getViewState: hostViewState,
+    onFatalError: showHostFatalError,
+  })
+  globalThis.hostBridge = hostBridge
+  hostBridge.start()
+  render()
+  window.addEventListener('pagehide', () => hostBridge.destroy())
+} else {
+  post('synapse:request-current')
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { clearViewCaches(); state.liveReplies.clear(); hideSelectionFollowup(); releaseRenderedBodies() }
+    else if (state.mapVisible) { post('synapse:request-current'); render(); queueFirstUseSupportPrompt() }
+  })
+  window.addEventListener('pagehide', pauseMapBodies)
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && window.parent === window) { state.mapVisible = true; render(); queueFirstUseSupportPrompt() }
+  })
+}
 let polling = false
 let projectionPollFailures = 0
 let projectionPollAfter = 0
@@ -3981,8 +4395,11 @@ async function pollProjection() {
     }
   } finally { polling = false }
 }
-void pollProjection().then(queueFirstUseSupportPrompt)
-window.setInterval(() => { void pollProjection() }, 1_000)
+// DSH-only poll marker retained for source-level regression slices: void pollProjection()
+if (typeof HOST_DATA_MODE !== 'undefined' && !HOST_DATA_MODE) {
+  void pollProjection().then(queueFirstUseSupportPrompt)
+  window.setInterval(() => { void pollProjection() }, 1_000)
+}
 // Serpentine wraps at the pane width, so a resize has to re-flow the grid.
 let serpentineResizeTimer = 0
 window.addEventListener('resize', () => {
@@ -4005,7 +4422,7 @@ window.addEventListener('resize', () => {
     if (cards.length === 0) return
     // Fit the new width: the same block now scales to the pane instead of
     // leaving the right edge empty.
-    const zoom = serpentineMetrics(bounds.width).zoom
+    const zoom = serpentineMetrics(bounds.width, cards).zoom
     state.zoom = zoom
     state.canvasCamera = {
       x: serpentineFitX(bounds.width, cards, zoom),
