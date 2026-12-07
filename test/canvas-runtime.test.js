@@ -309,6 +309,14 @@ test('highlights only the selected card while highlighting the current conversat
   assert.doesNotMatch(links, /class="active-connector" data-from="first" data-to="fork"/)
 })
 
+test('cards do not render footer locate or archive actions', () => {
+  const h = cardHarness()
+  const html = h.conversationCard(card('plain'), { childCounts: new Map() })
+  assert.doesNotMatch(html, /<footer/)
+  assert.doesNotMatch(html, /data-action="locate-card"/)
+  assert.doesNotMatch(html, /data-action="archive-thread"/)
+})
+
 test('offers follow-up on the latest card and folding and branching on earlier answered cards', () => {
   const h = cardHarness()
   const earlier = card('earlier')

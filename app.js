@@ -624,65 +624,6 @@ function openNewSession() {
   window.setTimeout(() => document.querySelector('[data-draft] textarea')?.focus(), 0)
 }
 
-async function archiveThread(thread) {
-  // A DSH-backed thread is archived in DSH itself, so the sidebar and this map
-  // share one archive set (issue #21 / #19). Keeping a second local delete is
-  // what made the map claim "archived" while DSH still listed the session.
-  if (thread.dshSessionId !== null) {
-    if (!window.confirm(`在 DSH 中归档「${thread.title}」及其分支？DSH 侧会话也会被归档。`)) return
-    try {
-      await dshRpc('synapse:archive-session', { sessionId: thread.dshSessionId })
-    } catch (error) {
-      setError(error instanceof Error ? error.message : '归档失败')
-      return
-    }
-    state.archivedSessionIds.add(thread.dshSessionId)
-    pruneWorkspaceCaches()
-    state.activeId = state.activeId === thread.id ? (state.workspace?.threads.find(item => item.id !== thread.id)?.id ?? null) : state.activeId
-    if (state.inspectorCardId !== null && state.canvasCardsById?.get(state.inspectorCardId)?.dshThreadId === thread.id) state.inspectorCardId = null
-    render()
-    await refreshSummaries()
-    return
-  }
-  if (!window.confirm(`归档画布中的「${thread.title}」及其分支？DSH 原会话会保留，可在 DSH 内继续查看。`)) return
-  await api(`/synapse/api/threads/${thread.id}`, { method: 'DELETE' })
-  state.historyBySession.delete(thread.dshSessionId)
-  state.detailScrollByThread.delete(thread.id)
-  state.detailTargetCardId = state.detailThreadId === thread.id ? null : state.detailTargetCardId
-  if (state.workspace !== null) {
-    const removed = new Set([thread.id])
-    for (let changed = true; changed;) {
-      changed = false
-      for (const item of state.workspace.threads) {
-        if (item.parentId !== null && removed.has(item.parentId) && !removed.has(item.id)) {
-          removed.add(item.id)
-          changed = true
-        }
-      }
-    }
-    state.workspace.threads = state.workspace.threads.filter(item => !removed.has(item.id))
-    pruneWorkspaceCaches()
-    for (const key of [...state.cardPositions.keys()]) {
-      if ([...removed].some(id => key.startsWith(`${id}:`))) state.cardPositions.delete(key)
-    }
-    let collapsedChanged = false
-    for (const key of [...state.collapsedCardIds]) {
-      if ([...removed].some(id => key.startsWith(`${id}:`))) {
-        state.collapsedCardIds.delete(key)
-        collapsedChanged = true
-      }
-    }
-    if (collapsedChanged) persistCollapsedCards()
-    state.activeId = state.activeId !== null && state.workspace.threads.some(item => item.id === state.activeId)
-      ? state.activeId
-      : state.workspace.threads[0]?.id ?? null
-    render()
-  } else {
-    state.activeId = null
-  }
-  await refreshSummaries()
-}
-
 function focusDraftInput() {
   const input = document.querySelector('[data-draft] textarea')
   if (!(input instanceof HTMLTextAreaElement)) return
@@ -1450,7 +1391,6 @@ function conversationCard(card, graph, overview = false) {
     <div class="thread-card-head" data-card-drag-title><span class="topic-dot"></span><button class="thread-title" data-action="select-card" data-thread="${card.dshThreadId}" data-card="${escapeHtml(card.id)}" title="单击在对话中定位 · 拖动移动：${escapeHtml(question)}">${escapeHtml(question)}</button></div>
     <div class="thread-meta"><span>${source}</span><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-error-status">失败</span>'}${card.processCount > 0 ? `<span class="card-process-count">工具 ${card.processCount}</span>` : ''}</div>
     <div class="thread-answer">${faceAnswer}${card.error === null ? '' : `<p class="thread-answer-error">本轮失败：${escapeHtml(String(card.error.text ?? '').slice(0, 300))}</p>`}</div>
-    <footer><button data-action="locate-card" data-thread="${card.dshThreadId}" data-card="${escapeHtml(card.id)}" data-seq="${Number.isInteger(card.sourceSeq) ? card.sourceSeq : ''}" title="在左侧对话中定位这一轮" aria-label="在左侧对话中定位这一轮"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6"/></svg>定位</button><button data-action="archive-thread" data-thread="${card.dshThreadId}" title="归档此会话" aria-label="归档此会话"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11M5.5 7v5.5a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1V7"/><path d="M4 5 5 2.8a.7.7 0 0 1 .6-.4h4.8a.7.7 0 0 1 .6.4L12 5M6 9.5h4"/></svg>归档</button></footer>
   </article>`
 }
 
@@ -3779,8 +3719,6 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'cancel-draft') { state.draft = null; state.quickPhraseEditorOpen = false; render() }
     if (button.dataset.action === 'toggle-message' && button.dataset.message !== undefined) { state.expandedMessageIds.has(button.dataset.message) ? state.expandedMessageIds.delete(button.dataset.message) : state.expandedMessageIds.add(button.dataset.message); renderPreservingDetailScroll() }
     if (button.dataset.action === 'open-dsh' && thread?.dshSessionId !== null) post('synapse:locate', { sessionId: thread.dshSessionId, seq: Number.isInteger(Number(button.dataset.seq)) ? Number(button.dataset.seq) : undefined })
-    if (button.dataset.action === 'locate-card' && thread?.dshSessionId !== null) post('synapse:locate', { sessionId: thread.dshSessionId, seq: Number.isInteger(Number(button.dataset.seq)) ? Number(button.dataset.seq) : undefined })
-    if (button.dataset.action === 'archive-thread' && thread !== undefined) await archiveThread(thread)
     if (button.dataset.action === 'focus-thread' || button.dataset.action === 'show-workspace') {
       applyScopeMode(button.dataset.action === 'show-workspace' ? 'workspace' : 'conversation')
     }
