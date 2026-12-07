@@ -117,6 +117,8 @@ frame.addEventListener('load', () => {
       try {
         const doc = frame.contentDocument
         check('stale-update-ignored', doc.querySelectorAll('[data-testid="map-card"]').length === 3)
+        const miniGraph = doc.querySelector('[data-minimap-graph]')
+        check('minimap-survives-rerender', doc.querySelectorAll('[data-minimap-card]').length === 3, JSON.stringify({ count: doc.querySelectorAll('[data-minimap-card]').length, attr: miniGraph?.getAttribute('data-minimap-signature') ?? null, children: miniGraph?.childElementCount ?? -1 }))
         check('locate-message', result.messages.some(message => message.type === 'map:locate' && message.cardId === 'turn:1' && message.sourceNodeId === 'node-1'))
         check('result-locate-message', result.messages.some(message => message.type === 'map:locate' && message.cardId === 'turn:1' && message.runId === 'run-1'))
         check('select-null-message', result.messages.some(message => message.type === 'map:select' && message.cardId === null))

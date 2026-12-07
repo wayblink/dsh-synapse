@@ -1225,7 +1225,7 @@ const DETAIL_PAGE_MESSAGES = 40
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
   summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: HOST_DATA_MODE || EMBEDDED, hostToggleVisible: !HOST_DATA_MODE && !EMBEDDED,
-  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false, hostMinimapSignature: '', minimapDrag: null, minimapCollapsed: readMinimapCollapsed(),
+  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false, minimapDrag: null, minimapCollapsed: readMinimapCollapsed(),
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -3351,7 +3351,7 @@ function renderHostMinimap() {
   root.hidden = false
   const signature = [canvasGraphCache.revision, state.hostScopeMode, state.layoutMode, state.selectedCardId, root.clientWidth, root.clientHeight].join('|')
   const graph = root.querySelector('[data-minimap-graph]')
-  if (graph instanceof SVGElement && signature !== state.hostMinimapSignature) {
+  if (graph instanceof SVGElement && (graph.getAttribute('data-minimap-signature') !== signature || graph.childElementCount === 0)) {
     const byId = new Map(hostMinimapCards().map(card => [card.id, card]))
     const miniById = new Map(geometry.cards.map(card => [card.id, card]))
     const edges = (state.hostSnapshot?.edges ?? []).flatMap(edge => {
@@ -3363,7 +3363,11 @@ function renderHostMinimap() {
     })
     const cards = geometry.cards.map(card => `<rect data-minimap-card="${escapeHtml(card.id)}" class="${card.active ? 'is-active' : ''}${card.selected ? ' is-selected' : ''}" x="${card.x}" y="${card.y}" width="${card.width}" height="${card.height}" rx="1.5"></rect>`).join('')
     graph.innerHTML = `${edges.join('')}${cards}`
-    state.hostMinimapSignature = signature
+    // The signature lives on the group, not in module state: a render() morph
+    // replaces this unkeyed subtree with the empty shell markup, and an
+    // attribute that travels with the DOM makes the next frame repaint instead
+    // of trusting a signature whose content is gone.
+    graph.setAttribute('data-minimap-signature', signature)
   }
   const indicator = root.querySelector('[data-minimap-viewport]')
   if (indicator instanceof SVGRectElement) {
