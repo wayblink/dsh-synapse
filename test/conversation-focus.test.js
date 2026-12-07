@@ -81,7 +81,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     bodyRevision: () => 'revision',
     markdownCache: { clear() {} },
     applyCanvasTransform() {}, syncCanvasViewport() {}, clearViewCaches() {}, cancelCanvasZoom() {}, resetCanvasInteraction() {},
-    syncCanvasZoomLabel() {}, canvasTool: 'select', activeCanvasMenu: null,
+    syncCanvasZoomLabel() {}, activeCanvasMenu: null,
     canvasViewport: () => null,
     canReplaceView: () => true,
     currentDshThread() { return context.state.workspace.threads.find(value => value.dshSessionId === context.state.currentDsh?.id) },

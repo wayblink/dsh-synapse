@@ -126,7 +126,6 @@ The wheel pans by default; Shift + wheel pans horizontally, and Ctrl (⌘ on Mac
 
 | Shortcut | Action |
 |---|---|
-| V / H | Select and read / pan |
 | + / − / 0 | Zoom / reset to 100% |
 | Shift + 1 / Shift + 2 | Fit current scope / selected card |
 | F / ? | Locate / shortcut help |

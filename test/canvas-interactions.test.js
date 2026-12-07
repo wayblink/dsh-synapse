@@ -167,10 +167,9 @@ test('window blur commits an unfinished card drag instead of snapping it back', 
 })
 
 test('Space and middle button pan in screen pixels, then release temporary mode on blur', () => {
-  for (const mode of ['space', 'middle', 'hand']) {
+  for (const mode of ['space', 'middle']) {
     const h = harness()
     if (mode === 'space') h.key(' ')
-    if (mode === 'hand') h.key('h')
     h.down({ button: mode === 'middle' ? 1 : 0 })
     h.move({ clientX: 60, clientY: 30 })
     h.up({ clientX: 60, clientY: 30 })
@@ -199,7 +198,6 @@ test('map keys respect focus, modifiers and composition; fit uses physical Digit
   h.document.activeElement = new HTMLElement()
   h.key('f')
   assert.equal(h.actions.length, 3)
-  assert.equal(vm.runInContext('canvasTool', h.context), 'select')
 })
 
 test('Space keeps native button activation instead of entering temporary pan mode', () => {

@@ -22,7 +22,6 @@ function toolbarContext(state = {}) {
     SCOPE_MODES: ['conversation', 'workspace'],
     escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character])),
     threadListTitle: thread => thread.title ?? thread.id,
-    canvasTool: 'select',
     activeCanvasMenu: null,
     persistScopeMode: mode => calls.persisted.push(mode),
     setCanvasFocus: id => { calls.focused.push(id); context.state.focusedThreadId = id; return true },
@@ -47,6 +46,13 @@ test('the dock toolbar exposes one primary new-session action and moves settings
   assert.match(actions, /data-action="create-session"/)
   assert.match(actions, /<span>新会话<\/span>/)
   assert.doesNotMatch(actions, /data-action="open-settings"/)
+})
+
+test('the select and pan mode buttons are removed from the canvas controls', () => {
+  const { context } = toolbarContext()
+  const controls = context.canvasBottomControls()
+  assert.doesNotMatch(controls, /data-canvas-tool/)
+  assert.doesNotMatch(controls, /canvas-tool-controls/)
 })
 
 test('the overflow button draws visible dots instead of an empty strokeless SVG', () => {

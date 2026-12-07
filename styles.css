@@ -768,7 +768,6 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 @container (max-width: 820px) { .canvas-context-label { max-width: 112px; } }
 @container (max-width: 740px) {
   .canvas-context-label { display: none; }
-  .canvas-top-row .canvas-tool-controls { display: none; }
 }
 @container (max-width: 560px) {
   .canvas-top-row .new-session-button { width: 30px; min-width: 30px; padding: 0; }

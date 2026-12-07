@@ -2446,13 +2446,6 @@ function layoutSwitch() {
   return `<div class="canvas-controls canvas-control-group canvas-layout-switch" role="group" aria-label="卡片排布">${buttons}</div>`
 }
 
-function canvasToolControls() {
-  return `<div class="canvas-controls canvas-control-group canvas-tool-controls" role="group" aria-label="画布工具">
-      <button type="button" data-action="canvas-tool" data-canvas-tool="select" aria-pressed="${canvasTool === 'select'}" aria-label="选择与阅读" title="选择与阅读（V）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 2 10 6-4.5 1L7 13Z"/></svg></button>
-      <button type="button" data-action="canvas-tool" data-canvas-tool="pan" aria-pressed="${canvasTool === 'pan'}" aria-label="平移画布" title="平移画布（H）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5.5 8V4a1 1 0 0 1 2 0v3M7.5 7V2.5a1 1 0 0 1 2 0V7M9.5 7V3.5a1 1 0 0 1 2 0V8M11.5 7a1 1 0 0 1 2 0v3c0 2.5-1.5 4-4 4h-1c-1.3 0-2.3-.7-3-1.7L2.7 9a1 1 0 0 1 1.5-1.3L5.5 9"/></svg></button>
-    </div>`
-}
-
 function canvasViewControls() {
   return `<div class="canvas-controls canvas-control-group canvas-view-controls" role="group" aria-label="定位与缩放">
       <button type="button" class="canvas-locate-button" data-action="focus-active" title="回到最后一次选中的卡片（F）" aria-label="定位：回到最后一次选中的卡片"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6"/></svg><span>定位</span></button>
@@ -2464,7 +2457,7 @@ function canvasViewControls() {
 }
 
 function canvasBottomControls() {
-  return `<div class="canvas-bottom-controls" data-morph-key="canvas-bottom-controls">${canvasToolControls()}${canvasViewControls()}</div>`
+  return `<div class="canvas-bottom-controls" data-morph-key="canvas-bottom-controls">${canvasViewControls()}</div>`
 }
 
 function canvasMoreButton() {
@@ -2505,7 +2498,7 @@ function renderCanvas() {
   // box: actions, context, then view controls. The standalone page keeps its
   // larger corner layout.
   const dockedRow = EMBEDDED
-    ? `<div class="canvas-top-row" data-morph-key="canvas-top-row" role="toolbar" aria-label="会话地图工具栏"><div class="toolbar-zone toolbar-actions">${embeddedToolButtons()}</div><div class="toolbar-zone toolbar-context">${canvasContextLabel(threads)}${scopeMenuButton(threads)}</div><div class="toolbar-zone toolbar-view">${layoutSwitch()}${canvasViewControls()}${canvasToolControls()}<div class="canvas-controls">${canvasMoreButton()}</div></div></div>`
+    ? `<div class="canvas-top-row" data-morph-key="canvas-top-row" role="toolbar" aria-label="会话地图工具栏"><div class="toolbar-zone toolbar-actions">${embeddedToolButtons()}</div><div class="toolbar-zone toolbar-context">${canvasContextLabel(threads)}${scopeMenuButton(threads)}</div><div class="toolbar-zone toolbar-view">${layoutSwitch()}${canvasViewControls()}<div class="canvas-controls">${canvasMoreButton()}</div></div></div>`
     : ''
   const canvasTopControls = EMBEDDED ? '' : `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${layoutSwitch()}${canvasScopeControls(threads)}
     ${canvasMoreButton()}</div>`
@@ -3026,29 +3019,19 @@ function morphInto(container, html) {
 }
 
 const DRAG_THRESHOLD = 5 // Screen pixels, independent of canvas zoom.
-let canvasTool = 'select'
 let spacePan = false
 let activeCanvasGesture = null
 let suppressCanvasClick = false
 
 function syncCanvasInteraction() {
   const viewport = document.querySelector('.canvas-viewport')
-  if (viewport instanceof HTMLElement) viewport.classList.toggle('pan-tool', canvasTool === 'pan' || spacePan)
-  for (const button of app.querySelectorAll('[data-canvas-tool]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.canvasTool === canvasTool))
-  }
+  if (viewport instanceof HTMLElement) viewport.classList.toggle('pan-tool', spacePan)
 }
 
 function resetCanvasInteraction() {
   activeCanvasGesture?.stop(true)
   spacePan = false
   closeCanvasMenu({ restoreFocus: false })
-  syncCanvasInteraction()
-}
-
-function setCanvasTool(tool) {
-  if (activeCanvasGesture !== null || !['select', 'pan'].includes(tool)) return
-  canvasTool = tool
   syncCanvasInteraction()
 }
 
@@ -3408,7 +3391,6 @@ function openShortcutHelp() {
   dialog.className = 'settings-dialog shortcut-dialog'
   dialog.setAttribute('aria-labelledby', 'synapse-shortcuts-title')
   const rows = [
-    ['V / H', '选择阅读 / 持续平移模式'],
     ['Space + 左键拖动', '临时平移画布'],
     ['中键拖动 / 空白处拖动', '平移画布'],
     ['滚轮 / Shift + 滚轮', '纵向 / 横向平移（默认）'],
@@ -3490,7 +3472,7 @@ app.addEventListener('pointerdown', event => {
   const card = target.closest('.thread-card')
   const dragArea = target.closest('[data-drag-card], [data-card-drag-title]')
   const control = target.closest('button, a, select, [role="button"]')
-  const pan = event.button === 1 || (event.button === 0 && (spacePan || canvasTool === 'pan'))
+  const pan = event.button === 1 || (event.button === 0 && spacePan)
     || (event.button === 0 && card === null && control === null)
   if (pan || dragArea !== null) {
     event.preventDefault()
@@ -3588,7 +3570,6 @@ document.addEventListener('keydown', event => {
   const key = event.key.toLowerCase()
   if (key === ' ' && !event.repeat) { event.preventDefault(); spacePan = true; syncCanvasInteraction(); return }
   if (key === ' ') { event.preventDefault(); return }
-  if (key === 'v' || key === 'h') { event.preventDefault(); setCanvasTool(key === 'v' ? 'select' : 'pan'); return }
   if (key === '+' || key === '=' || key === '-' || key === '_') {
     event.preventDefault()
     zoomCanvasAtCenter(key === '+' || key === '=' ? .1 : -.1)
@@ -3640,7 +3621,7 @@ app.addEventListener('keydown', event => {
 })
 
 app.addEventListener('dblclick', event => {
-  if (suppressCanvasClick || canvasTool === 'pan' || spacePan || state.mode !== 'canvas') return
+  if (suppressCanvasClick || spacePan || state.mode !== 'canvas') return
   const title = event.target instanceof Element ? event.target.closest('.thread-title[data-action="select-card"]') : null
   if (!(title instanceof HTMLElement)) return
   const thread = state.workspace?.threads.find(item => item.id === title.dataset.thread)
@@ -3660,7 +3641,7 @@ app.addEventListener('auxclick', event => {
 
 app.addEventListener('click', async event => {
   if (event.target instanceof Element && canvasViewport(event.target) !== null && event.detail > 0
-    && (suppressCanvasClick || (event.target.closest('.thread-card') !== null && (spacePan || canvasTool === 'pan')))) return
+    && (suppressCanvasClick || (event.target.closest('.thread-card') !== null && spacePan))) return
   const button = event.target.closest('[data-action]')
   if (!(button instanceof HTMLElement) || button.dataset.action === 'select-card') {
     const card = event.target instanceof Element ? event.target.closest('.thread-card[data-thread]:not(.draft-card)') : null
@@ -3704,7 +3685,6 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'open-settings') { openSettings(); return }
     if (performCanvasAction(button.dataset.action)) return
     if (button.dataset.action === 'set-layout') { setLayoutMode(button.dataset.layout); return }
-    if (button.dataset.action === 'canvas-tool') { setCanvasTool(button.dataset.canvasTool); return }
     if (button.dataset.action === 'follow-selection') {
       const followup = selectionFollowup
       hideSelectionFollowup()
