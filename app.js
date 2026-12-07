@@ -968,6 +968,29 @@ function refreshCardConnectors(cardId) {
   }
 }
 
+function serpentineMetrics(width) {
+  const margin = 24
+  const gapX = 28
+  // Nearest column count, not floor: flooring left a wide pane with two columns
+  // and a third of it empty. The zoom then fills the remaining slack exactly.
+  const columns = Math.max(1, Math.round((width - margin * 2 + gapX) / (CARD_WIDTH + gapX)))
+  const contentWidth = columns * CARD_WIDTH + (columns - 1) * gapX
+  const zoom = Math.max(.2, Math.min(1.5, (width - margin * 2) / contentWidth))
+  return { columns, margin, gapX, zoom }
+}
+
+/** Camera x that centres the whole wrapped block in the pane. */
+function serpentineFitX(width, cards, zoom) {
+  if (!Array.isArray(cards) || cards.length === 0) return 0
+  let left = Infinity
+  let right = -Infinity
+  for (const card of cards) {
+    left = Math.min(left, card.position.x)
+    right = Math.max(right, card.position.x + CARD_WIDTH)
+  }
+  return Math.round((width - (right - left) * zoom) / 2 - left * zoom)
+}
+
 function canvasViewportWidth() {
   const viewport = document.querySelector('.canvas-viewport')
   if (viewport instanceof HTMLElement) {
@@ -990,10 +1013,9 @@ function initialCanvasCamera(cards) {
       top = Math.min(top, card.position.y)
     }
     const width = canvasViewportWidth()
-    const contentWidth = Math.max(CARD_WIDTH, right - left)
-    const zoom = Math.max(.2, Math.min(1, (width - 48) / contentWidth))
+    const zoom = serpentineMetrics(width).zoom
     state.zoom = zoom
-    return { x: Math.round((width - contentWidth * zoom) / 2 - left * zoom), y: Math.round(24 - top * zoom) }
+    return { x: Math.round((width - (right - left) * zoom) / 2 - left * zoom), y: Math.round(24 - top * zoom) }
   }
   const draft = state.draft?.kind === 'new' ? { id: 'draft:new', position: { x: 86, y: 82 } } : draftPlacement(cards)
   // Focus the active conversation's latest turn, not its first: after many
@@ -1064,10 +1086,7 @@ function layoutConversationGraph(cards, threads) {
       const laneDelta = (laneByThread.get(left.dshThreadId) ?? 0) - (laneByThread.get(right.dshThreadId) ?? 0)
       return laneDelta !== 0 ? laneDelta : left.turnIndex - right.turnIndex
     })
-    const width = canvasViewportWidth()
-    const margin = 24
-    const gapX = 28
-    const columns = Math.max(1, Math.floor((width - margin * 2 + gapX) / (CARD_WIDTH + gapX)))
+    const { columns, margin, gapX } = serpentineMetrics(canvasViewportWidth())
     ordered.forEach((card, index) => {
       const row = Math.floor(index / columns)
       const column = index % columns
@@ -3233,7 +3252,11 @@ function focusActiveCard({ preferSelection = false } = {}) {
   const { x: left, y: top } = card.position
   const bounds = viewport.getBoundingClientRect()
   state.canvasCamera = {
-    x: bounds.width / 2 - (left + CARD_WIDTH / 2) * state.zoom,
+    // Serpentine is width-bound: focus scrolls vertically to the card but keeps
+    // the block centred, instead of dragging one column off the pane.
+    x: state.layoutMode === 'serpentine'
+      ? serpentineFitX(bounds.width, cards, state.zoom)
+      : bounds.width / 2 - (left + CARD_WIDTH / 2) * state.zoom,
     y: bounds.height / 2 - (top + CARD_HEIGHT / 2) * state.zoom,
   }
   applyCanvasTransform()
@@ -3930,8 +3953,28 @@ window.addEventListener('resize', () => {
   window.clearTimeout(serpentineResizeTimer)
   serpentineResizeTimer = window.setTimeout(() => {
     serpentineResizeTimer = 0
+    const viewport = document.querySelector('.canvas-viewport')
+    if (!(viewport instanceof HTMLElement)) return
+    const bounds = viewport.getBoundingClientRect()
+    if (bounds.width <= 0) return
+    // Hold the world point under the viewport centre while the grid re-flows,
+    // so dragging the dock does not teleport the reader.
+    const anchor = { y: (bounds.height / 2 - state.canvasCamera.y) / state.zoom }
     invalidateCanvasGraph()
-    state.canvasViewInitialized = false
+    state.canvasViewInitialized = true
     render()
-  }, 160)
+    const cards = state.canvasCards ?? []
+    if (cards.length === 0) return
+    // Fit the new width: the same block now scales to the pane instead of
+    // leaving the right edge empty.
+    const zoom = serpentineMetrics(bounds.width).zoom
+    state.zoom = zoom
+    state.canvasCamera = {
+      x: serpentineFitX(bounds.width, cards, zoom),
+      y: Math.round(bounds.height / 2 - anchor.y * zoom),
+    }
+    applyCanvasTransform()
+    syncCanvasViewport({ immediate: true })
+    syncCanvasZoomLabel()
+  }, 120)
 })

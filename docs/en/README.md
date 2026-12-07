@@ -101,7 +101,7 @@ Open the map from the map icon in the conversation header (or the **Session Map*
 
 The canvas supports:
 
-- Three arrangements — vertical (default: turns run downward, branches sit side by side), horizontal (turns run rightward, branches stack), and serpentine (cards wrap at the pane width) — switched from the 纵 / 横 / 蛇 control at the canvas top right.
+- Three arrangements — vertical (default: turns run downward, branches sit side by side), horizontal (turns run rightward, branches stack), and serpentine (cards wrap at the pane width and scale to fill it) — switched from the 纵 / 横 / 蛇 control at the canvas top right.
 - Panning and zooming up to 4×.
 - Dragging cards with persisted positions.
 - Expanding or collapsing descendant conversation subtrees.

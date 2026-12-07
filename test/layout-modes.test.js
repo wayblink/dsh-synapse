@@ -15,6 +15,12 @@ const layoutSource = (() => {
   assert.ok(start >= 0 && end > start, 'missing layoutConversationGraph source')
   return source.slice(start, end)
 })()
+const metricsSource = (() => {
+  const start = source.indexOf('function serpentineMetrics(')
+  const end = source.indexOf('function canvasViewportWidth(', start)
+  assert.ok(start >= 0 && end > start, 'missing serpentineMetrics source')
+  return source.slice(start, end)
+})()
 
 /**
  * Build the two-thread fixture: A has three turns, B forks from A's second.
@@ -55,7 +61,7 @@ function layout(mode, width = 760) {
     canvasViewportWidth: () => width,
     placeConversationCards: list => list,
   })
-  vm.runInContext(layoutSource, context)
+  vm.runInContext(metricsSource + '\n' + layoutSource, context)
   context.layoutConversationGraph(cards, threads)
   return new Map(cards.map(item => [item.id, { x: item.position.x, y: item.position.y }]))
 }
@@ -95,4 +101,29 @@ test('serpentine falls back to a single column on a narrow pane', () => {
   assert.deepEqual(positions.get('a0'), { x: 24, y: 82 })
   assert.deepEqual(positions.get('a1'), { x: 24, y: 400 })
   assert.deepEqual(positions.get('b0'), { x: 24, y: 1036 })
+})
+
+test('serpentine takes more columns as the pane widens', () => {
+  const positions = layout('serpentine', 1000)
+  // 1000px fits three 310px cards (24 + 3*310 + 2*28 + 24 = 1034 before zoom).
+  assert.deepEqual(positions.get('a0'), { x: 24, y: 82 })
+  assert.deepEqual(positions.get('a1'), { x: 362, y: 82 })
+  assert.deepEqual(positions.get('a2'), { x: 700, y: 82 })
+  // Row 1 runs right to left: the first card of the row takes the right column.
+  assert.deepEqual(positions.get('b0'), { x: 700, y: 400 })
+  assert.deepEqual(positions.get('b1'), { x: 362, y: 400 })
+})
+
+test('serpentine zoom fills the pane width instead of leaving it half empty', () => {
+  const context = vm.createContext({ CARD_WIDTH: 310 })
+  vm.runInContext(metricsSource, context)
+  for (const [width, columns] of [[500, 1], [760, 2], [1000, 3], [1440, 4]]) {
+    const metrics = context.serpentineMetrics(width)
+    assert.equal(metrics.columns, columns, `columns at ${width}px`)
+    const contentWidth = columns * 310 + (columns - 1) * metrics.gapX
+    const painted = contentWidth * metrics.zoom
+    const available = width - metrics.margin * 2
+    assert.ok(Math.abs(painted - available) < 1e-6 || metrics.zoom === 1.5,
+      `pane ${width}px: ${painted}px painted for ${available}px available`)
+  }
 })

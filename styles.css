@@ -726,3 +726,7 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 .synapse-shell.embedded .canvas-bottom-controls { right: 10px; bottom: 10px; left: 10px; }
 .synapse-shell.embedded .canvas-focus-label { top: 10px; left: 10px; max-width: calc(100% - 20px); }
 .synapse-shell.embedded .card-inspector { display: none; }
+/* The canvas grid is computed from CARD_WIDTH (310px). The narrow-page rule
+   above shrinks cards to 280px, which would leave a gap in the width-fitted
+   serpentine arrangement, so the dock keeps the layout width. */
+.synapse-shell.embedded .thread-card { width: 310px; }
