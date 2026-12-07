@@ -1069,6 +1069,7 @@ let hostBridge = null
 const LEGACY_CARD_POSITIONS_KEY = 'dsh-synapse:card-positions'
 const CARD_POSITIONS_KEY = 'dsh-synapse:card-positions:v3'
 const COLLAPSED_CARDS_KEY = 'dsh-synapse:collapsed-cards:v1'
+const MINIMAP_COLLAPSED_KEY = 'dsh-synapse:minimap-collapsed:v1'
 const QUICK_PHRASES_KEY = 'dsh-synapse:quick-phrases:v1'
 const PREFERENCES_KEY = 'dsh-synapse:preferences:v1'
 const DEFAULT_PREFERENCES = Object.freeze({ zoomSpeed: 'standard', wheelBehavior: 'pan', sendShortcut: 'modifier-enter', readingSize: 'standard', theme: 'host' })
@@ -1224,7 +1225,7 @@ const DETAIL_PAGE_MESSAGES = 40
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
   summaries: [], workspace: null, activeId: null, selectedCardId: null, lastSelectedCardId: readLastSelectedCard(), mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: HOST_DATA_MODE || EMBEDDED, hostToggleVisible: !HOST_DATA_MODE && !EMBEDDED,
-  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false, hostMinimapSignature: '', minimapDrag: null,
+  hostSnapshot: null, hostScopeMode: 'session', hostListMode: false, hostTheme: { dark: false, reducedMotion: false }, hostError: '', hostReady: false, hostMinimapSignature: '', minimapDrag: null, minimapCollapsed: readMinimapCollapsed(),
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -1374,6 +1375,15 @@ function persistCollapsedCards() {
   if (typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE) { notifyHostViewChanged(); return }
   invalidateCanvasGraph()
   try { localStorage.setItem(COLLAPSED_CARDS_KEY, JSON.stringify([...state.collapsedCardIds])) } catch { /* Private browsing may disable local storage. */ }
+}
+
+function readMinimapCollapsed() {
+  if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE) return false
+  try { return localStorage.getItem(MINIMAP_COLLAPSED_KEY) === '1' } catch { return false }
+}
+
+function persistMinimapCollapsed() {
+  try { localStorage.setItem(MINIMAP_COLLAPSED_KEY, state.minimapCollapsed ? '1' : '0') } catch { /* Storage is optional. */ }
 }
 
 function persistQuickPhrases() {
@@ -3332,7 +3342,7 @@ function currentHostMinimapGeometry(root, viewport) {
 }
 
 function renderHostMinimap() {
-  if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE || state.hostListMode) return
+  if (typeof HOST_DATA_MODE === 'undefined' || !HOST_DATA_MODE || state.hostListMode || state.minimapCollapsed === true) return
   const root = document.querySelector('.host-minimap')
   const viewport = document.querySelector('.canvas-viewport')
   if (!(root instanceof HTMLElement) || !(viewport instanceof HTMLElement) || !canvasGraphCache) return
@@ -3416,7 +3426,14 @@ function hostToolbar() {
 }
 
 function hostMinimap() {
-  return `<div class="host-minimap" data-morph-key="host-minimap" data-testid="host-minimap" role="button" tabindex="0" aria-label="会话地图小地图，点击或拖动移动视图"><svg data-minimap-svg aria-hidden="true"><g data-minimap-graph></g><rect data-minimap-viewport class="host-minimap-viewport" x="0" y="0" width="0" height="0" vector-effect="non-scaling-stroke"></rect></svg><span class="host-minimap-label">全图</span></div>`
+  const expanded = state.minimapCollapsed !== true
+  const icon = expanded
+    ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
+    : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM5 3v10M10 6h2M10 9h2"/></svg>'
+  return `<div class="host-minimap-dock" data-testid="minimap-dock">
+    <button type="button" class="host-minimap-toggle" data-action="toggle-minimap" data-testid="minimap-toggle" aria-expanded="${expanded}" aria-controls="host-minimap" aria-label="${expanded ? '收起小地图' : '显示小地图'}" title="${expanded ? '收起小地图' : '显示小地图'}">${icon}<span>${expanded ? '收起' : '小地图'}</span></button>
+    <div id="host-minimap" class="host-minimap" data-morph-key="host-minimap" data-testid="host-minimap" role="button" tabindex="0" aria-label="会话地图小地图，点击或拖动移动视图"${expanded ? '' : ' hidden'}><svg data-minimap-svg aria-hidden="true"><g data-minimap-graph></g><rect data-minimap-viewport class="host-minimap-viewport" x="0" y="0" width="0" height="0" vector-effect="non-scaling-stroke"></rect></svg><span class="host-minimap-label">全图</span></div>
+  </div>`
 }
 
 function renderHostCanvas() {
@@ -5148,6 +5165,13 @@ app.addEventListener('click', async event => {
     if (action === 'host-scope-session') { setHostScopeMode('session'); return }
     if (action === 'host-scope-branch') { setHostScopeMode('branch'); return }
     if (action === 'host-toggle-list') { toggleHostListMode(); return }
+    if (action === 'toggle-minimap') {
+      state.minimapCollapsed = !state.minimapCollapsed
+      persistMinimapCollapsed()
+      render()
+      if (!state.minimapCollapsed) window.requestAnimationFrame(renderHostMinimap)
+      return
+    }
     if (action === 'set-layout') { setHostLayoutMode(button.dataset.layout); return }
     if (action === 'dismiss-host-error') { state.hostError = ''; render(); return }
     if (action !== undefined && performCanvasAction(action)) return

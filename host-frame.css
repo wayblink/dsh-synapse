@@ -89,11 +89,35 @@ button, select, textarea { font: inherit; }
 .host-scope-switch button { min-height: 30px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
 .host-shell .canvas-top-row .canvas-controls button { min-width: 30px; height: 30px; min-height: 30px; padding: 0 7px; }
 
-.host-minimap {
+.host-minimap-dock {
   position: absolute;
   right: 14px;
   bottom: 14px;
   z-index: 35;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.host-minimap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--map-border);
+  border-radius: 6px;
+  background: var(--map-panel);
+  color: var(--map-text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.host-minimap-toggle:hover { border-color: var(--map-border-strong); color: var(--map-text-strong); }
+.host-minimap-toggle:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
+.host-minimap-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.host-minimap {
+  position: relative;
   width: 180px;
   height: 120px;
   overflow: hidden;
@@ -210,7 +234,8 @@ button, select, textarea { font: inherit; }
   .host-shell .canvas-top-row .toolbar-zone + .toolbar-zone { padding-left: 5px; }
   .host-skeleton i { width: 92px; height: 76px; }
   .host-list-view { padding-right: 6px; padding-left: 6px; }
-  .host-minimap { right: 10px; bottom: 10px; width: 140px; height: 92px; }
+  .host-minimap-dock { right: 10px; bottom: 10px; }
+  .host-minimap { width: 140px; height: 92px; }
 }
 
 [data-reduced-motion="true"] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
