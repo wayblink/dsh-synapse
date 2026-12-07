@@ -8,18 +8,17 @@ import vm from 'node:vm'
  * services. Every double mirrors the published contract of the service it
  * replaces (`@deepseek-ai/dsh-api-session-controller/client`,
  * `@deepseek-ai/dsh-api-workspace-controller/client`,
- * `@deepseek-ai/dsh-client-ui-workspace`, `@deepseek-ai/dsh-client-ui-conversation`),
+ * `@deepseek-ai/dsh-client-ui-workspace`, `@deepseek-ai/dsh-client-ui-conversation`,
+ * `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar-right`),
  * so a call the real Client does not answer fails here instead of in the page.
  */
 
-const TAG = /<([a-z]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)\s*>/gi
-const ATTRIBUTE = /([a-z-]+)(?:="([^"]*)")?/gi
 const ORIGIN = 'http://127.0.0.1:3080'
 
 /**
- * Element double covering the DOM surface `client.js` touches: attributes, a
- * class list, recorded listeners, and flat children parsed from the single
- * static `innerHTML` assignment that builds the plugin's shell.
+ * Element double covering the DOM surface `client.js` touches through React:
+ * attributes, a class list, recorded listeners, a parent link, and the
+ * `isConnected` flag the bridge uses to tell a live map from a detached one.
  * @param tagName - element tag name.
  * @returns the element double.
  */
@@ -52,7 +51,7 @@ function element(tagName) {
     addEventListener(type, listener) { listeners.set(type, listener) },
     removeEventListener(type) { listeners.delete(type) },
     // `append`/`remove` keep the parent link so removal really detaches, which
-    // is what the bridge relies on when it clears a previous instance's pill.
+    // is what the bridge reads through `isConnected` when the pane unmounts.
     append(child) { child.parent = node; node.children.push(child) },
     remove() {
       node.removed = true
@@ -65,29 +64,17 @@ function element(tagName) {
     scrollIntoView() { node.scrolled = true },
     querySelector(selector) { return descendants(node).find(child => matches(child, selector)) ?? null },
     dispatch(type, event) { listeners.get(type)?.(event) },
-  }
-  let innerHTML = ''
-  Object.defineProperty(node, 'innerHTML', {
-    get: () => innerHTML,
-    set: value => {
-      innerHTML = value
-      node.children = []
-      for (const tag of value.matchAll(TAG)) {
-        const child = element(tag[1])
-        for (const attribute of tag[2].matchAll(ATTRIBUTE)) {
-          const name = attribute[1]
-          const attributeValue = attribute[2] ?? ''
-          child.setAttribute(name, attributeValue)
-          if (name === 'class') {
-            child.className = attributeValue
-            for (const className of attributeValue.split(/\s+/)) if (className !== '') child.classList.add(className)
-          }
-          if (name === 'hidden') child.hidden = true
-        }
-        node.children.push(child)
+    // A node is connected once its parent chain reaches the body or the head.
+    documentRoot: false,
+    get isConnected() {
+      let current = node
+      while (current !== undefined && current !== null) {
+        if (current.documentRoot === true) return true
+        current = current.parent
       }
+      return false
     },
-  })
+  }
   return node
 }
 
@@ -126,7 +113,8 @@ function sessionRow(id, fields = {}) {
 
 /**
  * Build the browser half's environment and doubles.
- * @param options - Session rows, retained ids, Workspace rows, Chat state, and the anchor row key.
+ * @param options - Session rows, retained ids, Workspace rows, Chat state, the
+ *   anchor row key, the dock's mounted Session, and how many early tab opens fail.
  * @returns the declared inject list, recorded calls, and the page-side controls.
  */
 async function loadBridge(options = {}) {
@@ -136,7 +124,7 @@ async function loadBridge(options = {}) {
   // deep equality rejects; every recorded value crosses back through
   // `structuredClone` so assertions compare this realm's objects.
   const record = (list, value) => { list.push(structuredClone(value)) }
-  const calls = { retain: [], released: [], prompts: [], opened: [], created: [], forked: [], archived: [], fetches: [], subscriptions: 0, consumed: 0, scans: 0 }
+  const calls = { retain: [], released: [], prompts: [], opened: [], created: [], forked: [], archived: [], fetches: [], subscriptions: 0, consumed: 0, scans: 0, toggledSidebar: 0 }
   const posted = []
   const listListeners = new Set()
   const workspaceListeners = new Set()
@@ -144,6 +132,17 @@ async function loadBridge(options = {}) {
   const sessionListeners = new Set()
   const chatActivated = []
   const windowListeners = new Map()
+  // Right-Sidebar doubles: the tab-type registry, the two slot bodies, the
+  // navigation controller with its mounted-Session observable, and the tabs
+  // that were asked to open.
+  const slotRegistrations = []
+  const tabTypes = []
+  const openTabs = []
+  const disposers = []
+  const mounts = []
+  const pendingEffects = []
+  let mountedSession = options.mountedSession ?? null
+  let unmounts = 0
 
   const chatSnapshot = {
     // The activated view source `target('chat')` resolves to is the only place
@@ -267,13 +266,106 @@ async function loadBridge(options = {}) {
     },
   }
 
-  let dispose = () => {}
+  // --- React + Slot doubles ------------------------------------------------
+  // The browser half is a React plugin: the factory asks `require('react')` and
+  // the Host renders whatever the bodies return. These doubles run one render
+  // pass per mount, which is all a static tab body needs.
+  const react = {
+    createElement(type, props, ...children) {
+      return {
+        type,
+        props: props ?? {},
+        children: children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean'),
+      }
+    },
+    useRef(initial) { return { current: initial } },
+    useEffect(effect) { pendingEffects.push(effect) },
+  }
+  // React hands back one host node per element: apply the props the bridge uses
+  // (class, attributes, ref, event handlers) and recurse into children.
+  const createNode = node => {
+    if (node === null || node === undefined || typeof node === 'boolean') return null
+    if (typeof node === 'string' || typeof node === 'number') return { text: String(node) }
+    if (typeof node.type === 'function') return createNode(node.type(node.props))
+    const created = element(node.type)
+    for (const [name, value] of Object.entries(node.props)) {
+      if (name === 'children' || value === undefined) continue
+      if (name === 'className') {
+        created.className = String(value)
+        for (const className of String(value).split(/\s+/)) if (className !== '') created.classList.add(className)
+      } else if (name === 'ref') {
+        if (typeof value === 'function') value(created)
+        else if (value !== null && typeof value === 'object') value.current = created
+      } else if (/^on[A-Z]/.test(name)) {
+        created.addEventListener(name.slice(2).toLowerCase(), value)
+      } else if (name === 'style') {
+        Object.assign(created.style, value)
+      } else {
+        created.setAttribute(name, String(value))
+      }
+    }
+    for (const child of node.children) {
+      const built = createNode(child)
+      if (built === null) continue
+      if (built.text !== undefined) { created.textContent += built.text; continue }
+      created.append(built)
+    }
+    return created
+  }
+  const renderComponent = component => {
+    pendingEffects.length = 0
+    return createNode({ type: component, props: {}, children: [] })
+  }
+  const slots = {
+    // Cordis runs the install callback for every declaration lifetime; the
+    // double installs once and hands back whatever the callback registered.
+    inject(owner, install) {
+      assert.ok(typeof owner === 'string' && typeof install === 'function')
+      return install()
+    },
+    register(definition, component) {
+      slotRegistrations.push({ ...definition, component })
+      return () => {
+        const index = slotRegistrations.indexOf(slotRegistrations.find(entry => entry.name === definition.name))
+        if (index !== -1) slotRegistrations.splice(index, 1)
+      }
+    },
+  }
+  const sidebarRightTabs = {
+    register(definition) {
+      if (tabTypes.some(entry => entry.id === definition.id)) throw new Error(`duplicate right-Sidebar tab type: ${definition.id}`)
+      tabTypes.push(definition)
+      return () => {
+        const index = tabTypes.indexOf(definition)
+        if (index !== -1) tabTypes.splice(index, 1)
+      }
+    },
+  }
+  const sidebarRight = {
+    // One docking surface per Session; the controller reports which Session's
+    // pane is on screen so an open lands on the arriving Session only.
+    mounted: { getSnapshot: () => mountedSession, subscribe: () => () => {} },
+    openTab(kind) {
+      openTabs.push(kind)
+      const failures = options.openTabFailures ?? 0
+      if (openTabs.length <= failures) throw new Error('the arriving Session has no dock surface yet')
+    },
+  }
+  if (options.mountedInterface === false) delete sidebarRight.mounted
+
   const ctx = {
     sessions,
     workspaces,
     uiWorkspace,
     uiConversation,
-    effect: effect => { dispose = effect() },
+    layout: { toggleSidebar: () => { calls.toggledSidebar += 1 } },
+    slots,
+    sidebarRight,
+    sidebarRightTabs,
+    effect: effect => {
+      const dispose = effect()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
   }
 
   class HTMLElement {}
@@ -304,11 +396,49 @@ async function loadBridge(options = {}) {
     },
   }
   documentStub.body.hasAttribute = () => false
-  // A pill a previous plugin instance left on the page.
-  const stalePill = element('div')
-  stalePill.className = 'dsh-synapse-switch'
-  stalePill.classList.add('dsh-synapse-switch')
-  if (options.stalePill === true) documentStub.body.append(stalePill)
+  documentStub.head.documentRoot = true
+  documentStub.body.documentRoot = true
+  // A page still running a pre-dock version has its old shell in the DOM; the
+  // bridge has to clear it before the Sidebar tab takes over the surface.
+  for (const staleSelector of options.staleNodes ?? []) {
+    const stale = element('div')
+    stale.className = staleSelector.slice(1)
+    for (const className of stale.className.split(/\s+/)) if (className !== '') stale.classList.add(className)
+    documentStub.body.append(stale)
+  }
+
+  // --- pane mounting -------------------------------------------------------
+  // A pane mounts the registered body, runs its effects, and points the frame's
+  // `contentWindow` at the recorder `send()` posts through.
+  const mountTab = () => {
+    const registration = slotRegistrations.find(entry => entry.name === 'sidebar.right.pane.tab')
+    assert.ok(registration !== undefined, 'the browser half must register a sidebar.right.pane.tab body')
+    const tree = renderComponent(registration.component)
+    documentStub.body.append(tree)
+    const cleanups = []
+    for (const effect of pendingEffects.splice(0)) {
+      const cleanup = effect()
+      if (typeof cleanup === 'function') cleanups.push(cleanup)
+    }
+    const frame = tree.querySelector('iframe')
+    assert.ok(frame !== null, 'the map body must render the map iframe')
+    frame.contentWindow = { postMessage: message => { record(posted, message) } }
+    mounts.push({ tree, frame, cleanups })
+    return tree
+  }
+  const unmountTabs = () => {
+    while (mounts.length > 0) {
+      const mounted = mounts.pop()
+      for (const cleanup of mounted.cleanups.splice(0)) cleanup()
+      mounted.tree.remove()
+      unmounts += 1
+    }
+  }
+  const dispose = () => {
+    // The Host unmounts the pane before the plugin's own effects dispose.
+    unmountTabs()
+    for (const disposer of disposers.splice(0).reverse()) disposer()
+  }
 
   let clock = 0
   let nextTimer = 0
@@ -369,21 +499,25 @@ async function loadBridge(options = {}) {
   vm.createContext(context)
   vm.runInContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), context)
 
-  const module = factory({})
+  const module = factory(specifier => {
+    if (specifier === 'react') return react
+    throw new Error(`the browser half requested an unexpected module: ${specifier}`)
+  })
   module.apply(ctx)
-  // Keep the mounted shell addressable: disposal detaches it from the body, so
-  // `body.children[0]` no longer resolves to it afterwards.
-  const shell = documentStub.body.children[0]
-  // `send` posts through `frame.contentWindow`, which a real iframe populates.
-  const frame = shell.querySelector('iframe')
-  frame.contentWindow = { postMessage: message => { record(posted, message) } }
+
+  // The Host renders the two bodies the bridge registered. The header entry is
+  // static, so it is built once and clicked in place; the pane body mounts into
+  // the document because the bridge only speaks through a live frame.
+  const headerRegistration = slotRegistrations.find(entry => entry.name === 'conversation.session.header.utilities')
+  const header = headerRegistration === undefined ? null : renderComponent(headerRegistration.component)
+  if (options.mount !== false) mountTab()
 
   return {
     inject: [...module.inject],
     calls,
     posted,
     chatActivated,
-    dispose: () => dispose(),
+    dispose,
     advance,
     settle,
     setSession: row => { rows.set(row.id, row) },
@@ -395,36 +529,101 @@ async function loadBridge(options = {}) {
     retire: id => { bindings.delete(id) },
     // Flip the Host-reported running bit the list row carries.
     setRunning: (id, running) => { rows.set(id, { ...rows.get(id), running }) },
+    // The dock reports the Session whose pane is on screen.
+    setMountedSession: value => { mountedSession = value },
     message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-synapse', ...data } }),
-    keydown: event => windowListeners.get('keydown')?.(event),
-    shell: () => shell,
-    switchElement: () => shell.querySelector('.dsh-synapse-switch'),
-    stalePill: () => stalePill,
-    overlay: () => shell.querySelector('.dsh-synapse-overlay'),
     anchorScrolled: () => anchorScrolled,
     chatChanged: () => { for (const listener of [...chatListeners]) listener() },
     listChanged: () => { for (const listener of [...listListeners]) listener() },
     sessionChanged: () => { for (const listener of [...sessionListeners]) listener() },
     postedOf: type => posted.filter(message => message.type === type),
+    // Right-Sidebar surface as the Host sees it.
+    tabTypes: () => [...tabTypes],
+    slotRegistrations: () => slotRegistrations.map(({ name, key, id, order }) => ({ name, key, id, order })),
+    openTabs: () => [...openTabs],
+    tabBody: () => mounts.at(-1)?.tree ?? null,
+    pageBody: () => documentStub.body,
+    pageNodes: selector => descendants(documentStub.body).filter(node => matches(node, selector)),
+    mountTab,
+    unmountTabs,
+    unmounts: () => unmounts,
+    styles: () => descendants(documentStub.head).filter(node => node.tagName === 'STYLE'),
+    pendingTimers: () => timers.size,
+    listenerTypes: () => [...windowListeners.keys()],
+    frameLoaded: () => {
+      const mounted = mounts.at(-1)
+      assert.ok(mounted !== undefined, 'no mounted frame to load')
+      mounted.frame.dispatch('load', {})
+    },
+    clickHeader: () => {
+      assert.ok(header !== null, 'the bridge registered no conversation header entry')
+      header.dispatch('click', {})
+    },
   }
 }
 
 test('declares the v0.1.7 Client services it calls', async () => {
   const bridge = await loadBridge()
 
-  assert.deepEqual(bridge.inject, ['sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'layout'])
+  assert.deepEqual(
+    bridge.inject,
+    ['sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'layout', 'slots', 'sidebarRight', 'sidebarRightTabs'],
+  )
 })
 
-test('mounts one switch and one hidden map overlay into the page', async () => {
+test('registers one right-Sidebar tab type, its body, and the header entry', async () => {
   const bridge = await loadBridge()
 
-  assert.equal(bridge.shell().className, 'dsh-synapse-host')
-  assert.equal(descendants(bridge.shell()).filter(node => matches(node, '.dsh-synapse-switch')).length, 1)
-  assert.equal(descendants(bridge.shell()).filter(node => matches(node, 'iframe')).length, 1)
-  assert.equal(bridge.overlay().hidden, true)
-  // The iframe asks for visibility once its message listener is ready.
+  // The map is a tab of DSH's own right Sidebar: a static type, the pane body,
+  // and the entry button the Session header renders.
+  const types = bridge.tabTypes()
+  assert.equal(types.length, 1)
+  assert.equal(types[0].id, 'dsh-synapse/map')
+  assert.equal(types[0].kind, 'dsh-synapse-map')
+  assert.equal(types[0].title(), '会话地图')
+  assert.equal(types[0].guide.length, 1)
+  assert.equal(types[0].guide[0].id, 'dsh-synapse-map')
+
+  const registrations = bridge.slotRegistrations()
+  assert.deepEqual(registrations.map(entry => entry.name), ['sidebar.right.pane.tab', 'conversation.session.header.utilities'])
+  assert.equal(registrations[0].key, 'dsh-synapse/map')
+  assert.equal(registrations[1].id, 'dsh-synapse/map')
+
+  // The pane body is this plugin's own page; `embed=1` tells it to drop the
+  // chrome it only needs as a standalone page.
+  const body = bridge.tabBody()
+  assert.ok(body.classList.contains('dsh-synapse-tab'))
+  const frame = body.querySelector('iframe')
+  assert.equal(frame.getAttribute('src'), 'synapse/?embed=1')
+  assert.equal(frame.getAttribute('title'), '会话地图')
+
+  // No page-level shell, floating switch, or overlay survives the change.
+  for (const retired of ['.dsh-synapse-host', '.dsh-synapse-switch', '.dsh-synapse-overlay']) {
+    assert.equal(bridge.pageNodes(retired).length, 0, `${retired} is retired`)
+  }
+
+  // The header entry opens the tab type by kind.
+  bridge.clickHeader()
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+
+  // The bridge only speaks through the mounted frame.
   bridge.message({ type: 'synapse:request-current' })
-  assert.equal(bridge.postedOf('synapse:map-closed').length, 1)
+  assert.equal(bridge.postedOf('synapse:map-visible').length, 1)
+  // The map's own sidebar toggle delegates to the Host layout.
+  bridge.message({ type: 'synapse:toggle-host-sidebar' })
+  assert.equal(bridge.calls.toggledSidebar, 1)
+  // A frame whose page was already cached still joins on load.
+  bridge.frameLoaded()
+  assert.equal(bridge.postedOf('synapse:map-opened').length, 1)
+})
+
+test('clears the page-level shell a pre-dock version left behind', async () => {
+  const bridge = await loadBridge({ staleNodes: ['.dsh-synapse-switch', '.dsh-synapse-overlay'] })
+
+  // Upgrading with the page open must not stack the retired switch and overlay
+  // next to the Sidebar tab; the fresh instance detaches them on apply.
+  assert.equal(bridge.pageNodes('.dsh-synapse-switch').length, 0)
+  assert.equal(bridge.pageNodes('.dsh-synapse-overlay').length, 0)
 })
 
 test('derives the current session from the Main view reference count', async () => {
@@ -473,33 +672,29 @@ test('activates a session through the Workspace UI without closing the map', asy
   bridge.message({ type: 'synapse:activate-session', sessionId: 'session-target' })
 
   assert.deepEqual(bridge.calls.opened, ['session-target'])
-  assert.equal(bridge.overlay().hidden, false)
+  // Activation keeps the map reachable on the arriving Session's dock.
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+  assert.equal(bridge.postedOf('synapse:map-closed').length, 0)
 })
 
-test('host Escape delegates to the map and preserves the visible overlay', async () => {
-  const bridge = await loadBridge()
-  let prevented = 0
-  const event = { key: 'Escape', preventDefault() { prevented++ } }
-  bridge.keydown(event)
-  assert.equal(prevented, 0)
-  bridge.message({ type: 'synapse:map-ready' })
-  bridge.keydown(event)
-  assert.equal(prevented, 1)
-  assert.equal(bridge.postedOf('synapse:escape').length, 1)
-  assert.equal(bridge.overlay().hidden, false)
-  bridge.keydown({ ...event, isComposing: true })
-  bridge.keydown({ ...event, defaultPrevented: true })
-  assert.equal(bridge.postedOf('synapse:escape').length, 1)
-})
-
-test('opens a session and closes the map without a controller-level open call', async () => {
-  const bridge = await loadBridge({ sessions: [sessionRow('session-target', { retainedBy: { mainView: 1 } })] })
+test('opens a session for locate and keeps the map open', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-current', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-target'),
+    ],
+  })
   bridge.message({ type: 'synapse:map-ready' })
 
-  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target' })
+  // `open-session` is the pre-0.5.13 name; both messages now mean "locate".
+  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target', seq: 3 })
+  bridge.message({ type: 'synapse:locate', sessionId: 'session-target', seq: 3 })
 
-  assert.deepEqual(bridge.calls.opened, ['session-target'])
-  assert.equal(bridge.overlay().hidden, true)
+  assert.deepEqual(bridge.calls.opened, ['session-target', 'session-target'])
+  // The dock keeps one surface per Session, so each jump asks for the tab
+  // again on the Session it selected.
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map', 'dsh-synapse-map'])
+  assert.equal(bridge.postedOf('synapse:map-closed').length, 0)
 })
 
 test('pages history and scrolls when the requested turn is outside the loaded window', async () => {
@@ -537,7 +732,7 @@ test('scrolls the opened conversation to the requested turn anchor', async () =>
   })
   bridge.message({ type: 'synapse:map-ready' })
 
-  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target', seq: 7 })
+  bridge.message({ type: 'synapse:locate', sessionId: 'session-target', seq: 7 })
   await bridge.advance(300)
 
   assert.equal(bridge.anchorScrolled(), true)
@@ -685,24 +880,35 @@ test('archives through the Workspace action and acknowledges the map', async () 
   assert.deepEqual(bridge.postedOf('synapse:workspaces').at(-1).archivedSessionIds, ['session-archive'])
 })
 
-test('releases every subscription and removes the shell when disposed', async () => {
+test('releases every subscription, unmounts the pane and removes its style when disposed', async () => {
   const bridge = await loadBridge({
-    sessions: [sessionRow('session-live', { retainedBy: { mainView: 1 } })],
-    retained: ['session-live'],
+    sessions: [sessionRow('session-live', { running: true })],
     partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '正在分析' }] },
   })
   bridge.message({ type: 'synapse:map-ready' })
   const before = bridge.postedOf('synapse:live-reply').length
-  // The two service lists plus one Chat and one Session subscription.
+  assert.equal(before, 1)
+  // The two service lists plus the owned Session's Chat and Session subscriptions.
   assert.equal(bridge.calls.subscriptions, 4)
+  // Message delivery is the bridge's only page-level listener: Escape and the
+  // keyboard belong to the Host now.
+  assert.deepEqual(bridge.listenerTypes(), ['message'])
+  assert.equal(bridge.styles().length, 1)
 
   bridge.dispose()
   bridge.chatChanged()
   bridge.listChanged()
   bridge.sessionChanged()
+  bridge.message({ type: 'synapse:request-current' })
 
   assert.equal(bridge.postedOf('synapse:live-reply').length, before)
-  assert.equal(bridge.shell().removed, true)
+  assert.deepEqual(bridge.listenerTypes(), [])
+  assert.equal(bridge.activeSubscriptions(), 0)
+  assert.equal(bridge.styles().length, 0)
+  assert.deepEqual(bridge.calls.released, ['session-live'])
+  // The pane body unmounted, so its effect cleanup ran and the frame left.
+  assert.equal(bridge.unmounts(), 1)
+  assert.equal(bridge.tabBody(), null)
 })
 
 test('declares the client package of every service the bridge injects', async () => {
@@ -715,6 +921,9 @@ test('declares the client package of every service the bridge injects', async ()
     uiWorkspace: '@deepseek-ai/dsh-client-ui-workspace',
     uiConversation: '@deepseek-ai/dsh-client-ui-conversation',
     layout: '@deepseek-ai/dsh-client-ui-layout',
+    slots: '@deepseek-ai/dsh-client-ui-slots',
+    sidebarRight: '@deepseek-ai/dsh-client-ui-sidebar-right',
+    sidebarRightTabs: '@deepseek-ai/dsh-client-ui-sidebar-right',
   }
   const bridge = await loadBridge()
 
@@ -723,16 +932,6 @@ test('declares the client package of every service the bridge injects', async ()
     assert.ok(providers[service] !== undefined, `${service} has no known provider package`)
     assert.ok(manifest.dsh.client.inject.includes(providers[service]), `${service} needs ${providers[service]} in dsh.client.inject`)
   }
-})
-
-test('clears a pill a previous instance left on the page', async () => {
-  const bridge = await loadBridge({ stalePill: true })
-
-  // A hot reload or a second apply must not stack a second switch: the old one
-  // is detached before the fresh shell mounts.
-  assert.equal(bridge.stalePill().removed, true)
-  assert.equal(bridge.shell().className, 'dsh-synapse-host')
-  assert.ok(bridge.switchElement() !== null, 'the fresh pill is still mounted')
 })
 
 const response = (status = 200, text = async () => '{}') => ({ status, ok: status >= 200 && status < 300, text })
@@ -846,7 +1045,8 @@ test('halts stable 400 errors, consumes their body, and resumes on metadata chan
   bridge.listChanged()
   await bridge.advance(300)
   assert.equal(bridge.calls.fetches.length, 2)
-  bridge.message({ type: 'synapse:map-ready' })
+  // Reopening the pane loads the page again, which lifts the blocked snapshot.
+  bridge.frameLoaded()
   await bridge.advance(300)
   assert.equal(bridge.calls.fetches.length, 3)
   assert.equal(consumed, 3)
@@ -959,23 +1159,126 @@ test('times out stalled response bodies and aborts outstanding requests on dispo
   assert.equal(signals.length, 2)
 })
 
-test('keeps owned running references stable and releases live subscriptions while hidden', async () => {
-  const bridge = await loadBridge({ sessions: [sessionRow('a', { running: true })] })
-  bridge.listChanged()
-  assert.deepEqual(bridge.calls.retain, [])
+test('defers re-opening the map tab until the arriving Session is mounted, then retries a failed open', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-current', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-target'),
+    ],
+    // The dock still shows the Session being left when the jump starts.
+    mountedSession: 'session-current',
+    openTabFailures: 1,
+  })
   bridge.message({ type: 'synapse:map-ready' })
+
+  bridge.message({ type: 'synapse:locate', sessionId: 'session-target' })
+  // Opening now would seat the tab on the Session we are leaving.
+  assert.deepEqual(bridge.openTabs(), [])
+
+  // The switch lands, and the arriving pane has no surface for one attempt.
+  bridge.setMountedSession('session-target')
+  await bridge.advance(120)
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+  await bridge.advance(120)
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map', 'dsh-synapse-map'])
+
+  // The successful open ends the retry chain.
+  await bridge.advance(5_000)
+  assert.equal(bridge.openTabs().length, 2)
+})
+
+test('stops re-opening the map tab when the dock never mounts the arriving Session', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-current', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-target'),
+    ],
+    mountedSession: 'session-current',
+  })
+  bridge.message({ type: 'synapse:map-ready' })
+
+  bridge.message({ type: 'synapse:locate', sessionId: 'session-target' })
+  // Twelve 120ms tries cover the switch; a dock that never arrives is left
+  // alone instead of polling forever.
+  await bridge.advance(1_440)
+  assert.deepEqual(bridge.openTabs(), [])
+  assert.equal(bridge.pendingTimers(), 0)
+  await bridge.advance(60_000)
+  assert.deepEqual(bridge.openTabs(), [])
+  assert.equal(bridge.pendingTimers(), 0)
+})
+
+test('opens the map tab immediately when the dock exposes no mounted Session', async () => {
+  const bridge = await loadBridge({
+    sessions: [
+      sessionRow('session-current', { retainedBy: { mainView: 1 } }),
+      sessionRow('session-target'),
+    ],
+    mountedInterface: false,
+  })
+  bridge.message({ type: 'synapse:map-ready' })
+
+  bridge.message({ type: 'synapse:locate', sessionId: 'session-target' })
+
+  assert.deepEqual(bridge.calls.opened, ['session-target'])
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+})
+
+test('unmounting the map body releases the live session and stops addressing its frame', async () => {
+  const bridge = await loadBridge({
+    sessions: [sessionRow('session-live', { running: true })],
+    partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '后台在跑' }] },
+  })
+  bridge.message({ type: 'synapse:map-ready' })
+  assert.deepEqual(bridge.calls.retain, [{ id: 'session-live', source: 'synapse' }])
+  assert.equal(bridge.activeSubscriptions(), 4)
+  const delivered = bridge.postedOf('synapse:live-reply').length
+  assert.equal(delivered, 1)
+  const frame = bridge.tabBody().querySelector('iframe')
+
+  bridge.unmountTabs()
+
+  // The pane effect's cleanup released the owned reference and both of its
+  // subscriptions, and the iframe left the bridge's frame set.
+  assert.deepEqual(bridge.calls.released, ['session-live'])
+  assert.equal(bridge.activeSubscriptions(), 2)
+  bridge.message({ type: 'synapse:request-current' })
+  assert.equal(bridge.postedOf('synapse:map-visible').length, 0)
+  assert.equal(bridge.postedOf('synapse:live-reply').length, delivered)
+  // A node that outlives the body is not revived by being re-parented: the
+  // registration, not connectivity, is what `send` follows.
+  bridge.pageBody().append(frame)
+  assert.equal(frame.isConnected, true)
+  bridge.message({ type: 'synapse:request-current' })
+  assert.equal(bridge.postedOf('synapse:map-visible').length, 0)
+
+  // A later catalog change cannot re-own the Session while the map is gone.
+  bridge.listChanged()
+  assert.equal(bridge.calls.retain.length, 1)
+})
+
+test('keeps owned running references stable while mounted and releases them on unmount', async () => {
+  const bridge = await loadBridge({ sessions: [sessionRow('a', { running: true })] })
+  // Mounting the pane body alone does not sync; the first catalog change does.
+  bridge.listChanged()
+  assert.deepEqual(bridge.calls.retain, [{ id: 'a', source: 'synapse' }])
   for (let i = 0; i < 20; i++) bridge.listChanged()
   assert.equal(bridge.calls.retain.length, 1)
   assert.deepEqual(bridge.calls.released, [])
   assert.equal(bridge.activeSubscriptions(), 4)
-  bridge.message({ type: 'synapse:close' })
+
+  const scans = bridge.calls.scans
+  bridge.unmountTabs()
   assert.deepEqual(bridge.calls.released, ['a'])
   assert.equal(bridge.activeSubscriptions(), 2)
-  const scans = bridge.calls.scans
+  // A closed map neither retains nor rescans the page.
   for (let i = 0; i < 20; i++) { bridge.listChanged(); bridge.mutations() }
   assert.equal(bridge.calls.retain.length, 1)
   assert.equal(bridge.calls.scans, scans)
-  bridge.message({ type: 'synapse:map-ready' })
+
+  // Reopening the tab re-observes the running Session.
+  bridge.mountTab()
+  bridge.listChanged()
   assert.equal(bridge.calls.retain.length, 2)
   assert.equal(bridge.activeSubscriptions(), 4)
   bridge.dispose()

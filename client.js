@@ -1,12 +1,22 @@
 window.__ModuleLoader__.load({
   id: 'dsh-synapse',
-  factory: () => {
+  factory: require => {
+    const React = require('react')
+    const h = React.createElement
     const module = { exports: {} }
     // Consumer identity for owned Session references. The Client records
     // positive reference counts per source; nothing else reads this string.
     const SESSION_SOURCE = 'synapse'
     // Shown when a Session is gone or no longer reachable from this browser.
     const NO_SESSION = '关联的 DSH 会话已不可用'
+    // The right Sidebar tab type and its body. The type id is unique across
+    // registrations; the kind is what the controller opens by name.
+    const TAB_ID = 'dsh-synapse/map'
+    const TAB_KIND = 'dsh-synapse-map'
+    // The map page is served by this plugin's own Host routes. `embed=1` tells
+    // it that it lives inside the dock, so it drops the chrome it only needs as
+    // a standalone page.
+    const MAP_SRC = 'synapse/?embed=1'
     const currentSession = ctx => {
       const snapshot = ctx.sessions.list.getSnapshot()
       // 0.1.7 removed `list.current`: the Main view's own reference count is the
@@ -39,44 +49,25 @@ window.__ModuleLoader__.load({
       return Array.isArray(snapshot.archivedSessionIds) ? snapshot.archivedSessionIds.map(String) : []
     }
 
-    // The pill can be dragged anywhere it stays reachable; the position survives
-    // reloads. Kept next to the module so the drag arithmetic is testable without
-    // a DOM (see test/switch-drag.test.js).
-    const SWITCH_POSITION_KEY = 'dsh-synapse:switch-position:v1'
-    const SWITCH_MARGIN = 8
-    const SWITCH_STEP = 8
-
-    /** Keep the pill fully inside the viewport, with a margin to grab it again. */
-    function clampSwitchPosition(position, viewport, size) {
-      const maxLeft = Math.max(SWITCH_MARGIN, viewport.width - size.width - SWITCH_MARGIN)
-      const maxTop = Math.max(SWITCH_MARGIN, viewport.height - size.height - SWITCH_MARGIN)
-      return {
-        left: Math.min(Math.max(SWITCH_MARGIN, Math.round(position.left)), maxLeft),
-        top: Math.min(Math.max(SWITCH_MARGIN, Math.round(position.top)), maxTop),
-      }
-    }
-
-    function readSwitchPosition(storage) {
-      try {
-        const value = JSON.parse(storage.getItem(SWITCH_POSITION_KEY) ?? 'null')
-        if (value === null || typeof value !== 'object') return null
-        if (!Number.isFinite(value.left) || !Number.isFinite(value.top)) return null
-        return { left: Math.round(value.left), top: Math.round(value.top) }
-      } catch {
-        return null
-      }
-    }
-
-    function writeSwitchPosition(storage, position) {
-      try { storage.setItem(SWITCH_POSITION_KEY, JSON.stringify(position)) } catch { /* private mode */ }
-    }
-
-    function clearSwitchPosition(storage) {
-      try { storage.removeItem(SWITCH_POSITION_KEY) } catch { /* private mode */ }
-    }
-
-    module.exports.inject = ['sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'layout']
+    module.exports.inject = [
+      'sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'layout',
+      'slots', 'sidebarRight', 'sidebarRightTabs',
+    ]
     module.exports.apply = ctx => {
+      // Every mounted map iframe. A tab may be shown in more than one pane; the
+      // bridge talks to all of them and the map is alive while any remains.
+      const frames = new Set()
+      let disposed = false
+      const mapAlive = () => {
+        for (const frame of frames) if (frame.isConnected) return true
+        return false
+      }
+      const send = (type, payload) => {
+        for (const frame of frames) {
+          if (!frame.isConnected) continue
+          frame.contentWindow?.postMessage({ source: 'dsh-synapse', type, ...payload }, location.origin)
+        }
+      }
       const prompt = async (sessionId, text) => {
         // 0.1.7 owns Session lifetime explicitly: `scope()` only borrows an
         // already-retained generation, so sending needs a reference of our own.
@@ -95,296 +86,30 @@ window.__ModuleLoader__.load({
           reference.release()
         }
       }
+
       // Mounting is idempotent. A hot-reloaded or re-applied instance used to
-      // leave the previous pill (and its overlay) on the page, which showed up
-      // as two switches at different offsets. Drop whatever a previous instance
-      // left behind, including a pill the reverted header-slot build moved into
-      // the Conversation header.
-      for (const stale of document.querySelectorAll('.dsh-synapse-host, .dsh-synapse-switch')) stale.remove()
+      // leave the previous shell on the page; drop whatever a previous instance
+      // left behind.
+      for (const stale of document.querySelectorAll('.dsh-synapse-host, .dsh-synapse-switch, .dsh-synapse-overlay')) stale.remove()
       const style = document.createElement('style')
-      // One coordinate, in both views. The switch is a page-level control, so it
-      // never takes part in the Conversation header layout: seating it in a slot
-      // made it jump between the header utilities and this position on every
-      // view change. Three details keep the single seat usable:
-      //   - `z-index` above the map overlay, so the map can always be left;
-      //   - `-webkit-app-region: no-drag`, because the pill sits below the
-      //     Windows title-bar drag band and would otherwise swallow no clicks;
-      //   - the `left` offset clears the header's left-hand content, which grows
-      //     rightward (title, lineage and agent-preset chips). Half the sidebar
-      //     width puts the pill over the centre of the content area instead of
-      //     the window; `min()` pulls it back in on narrow windows.
-      style.textContent = '.dsh-synapse-switch{position:fixed;z-index:200;top:calc(var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) + 12px);left:min(calc(50% + 130px),calc(100% - 96px));display:flex;gap:2px;transform:translateX(-50%);border:1px solid #d1d5db;border-radius:999px;background:rgba(255,255,255,.96);padding:3px;backdrop-filter:blur(10px);-webkit-app-region:no-drag;box-shadow:0 2px 8px rgba(17,24,39,.1)}.dsh-synapse-switch button{height:28px;border:0;border-radius:999px;background:transparent;padding:0 11px;color:#6b7280;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;-webkit-app-region:no-drag}.dsh-synapse-switch button:hover{background:#f3f4f6;color:#111827}.dsh-synapse-switch button.active{background:#111827;color:#fff}.dsh-synapse-switch button:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-synapse-overlay{position:fixed;z-index:100;inset:var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) 0 0 0;background:#f5f7fa}.dsh-synapse-overlay.is-opening{visibility:hidden}.dsh-synapse-overlay[hidden]{display:none}.dsh-synapse-overlay iframe{display:block;width:100%;height:100%;border:0}html[data-fullscreen] .dsh-synapse-overlay{top:0}html[data-fullscreen] .dsh-synapse-switch{top:12px}.dsh-synapse-grip{display:grid;width:16px;height:28px;place-items:center;border-radius:999px;color:#9ca3af;background:transparent;cursor:grab;touch-action:none;-webkit-app-region:no-drag}.dsh-synapse-grip:hover{background:#f3f4f6;color:#4b5563}.dsh-synapse-grip:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-synapse-grip svg{width:8px;height:14px;fill:currentColor}.dsh-synapse-switch.is-dragging .dsh-synapse-grip{cursor:grabbing}.dsh-synapse-drag-hole{position:fixed;left:0;right:0;z-index:0;pointer-events:none;-webkit-app-region:no-drag}'
+      style.dataset.dshSynapse = ''
+      style.textContent = [
+        // The tab body is a plain pane: the iframe owns its own scrolling.
+        '.dsh-synapse-tab{position:relative;display:block;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-page,var(--dsw-alias-bg-primary,#fff))}',
+        '.dsh-synapse-tab>iframe{display:block;width:100%;height:100%;border:0}',
+        // The way into the panel, seated with the Session utilities.
+        '.dsh-synapse-header-button{display:inline-flex;height:28px;min-width:28px;align-items:center;justify-content:center;gap:4px;border:0;border-radius:6px;background:transparent;padding:0 6px;color:var(--dsw-alias-text-secondary,#6b7280);font:inherit;font-size:12px;line-height:1;cursor:pointer}',
+        '.dsh-synapse-header-button:hover{background:var(--dsw-alias-bg-muted,#f3f4f6);color:var(--dsw-alias-text-primary,#111827)}',
+        '.dsh-synapse-header-button:focus-visible{outline:2px solid var(--dsw-alias-accent,#3478f6);outline-offset:1px}',
+        '.dsh-synapse-header-button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}',
+        '.dsh-synapse-header-button span{white-space:nowrap}',
+      ].join('')
       document.head.append(style)
-      const host = document.createElement('div')
-      host.className = 'dsh-synapse-host'
-      host.innerHTML = '<div class="dsh-synapse-switch" role="group" aria-label="视图切换"><span class="dsh-synapse-grip" role="button" tabindex="0" aria-label="拖动位置" title="拖动位置（双击复位，方向键微调）"><svg aria-hidden="true" viewBox="0 0 8 14"><circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/><circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/><circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg></span><button type="button" data-view="dialog" class="active" aria-pressed="true">对话</button><button type="button" data-view="map" aria-pressed="false">会话地图</button></div><section class="dsh-synapse-overlay" hidden><iframe title="会话地图" src="synapse/"></iframe></section>'
-      document.body.append(host)
-      const switchEl = host.querySelector('.dsh-synapse-switch')
-      // Two live instances (a bundle loaded twice, or a sibling that outlived a
-      // redeploy) each mount a pill; no instance can see the other's apply. Let
-      // them converge instead of racing: every pill carries its mount stamp and
-      // every instance keeps the newest one, breaking ties on document order, so
-      // both sides agree on the same winner without a reload.
-      switchEl.dataset.mountedAt = String(Date.now())
-      const convergeSwitch = () => {
-        const pills = [...document.querySelectorAll('.dsh-synapse-switch')]
-        if (pills.length < 2) return
-        let keep = pills[0]
-        for (const pill of pills) {
-          const stamp = Number(pill.dataset?.mountedAt ?? 0)
-          const best = Number(keep.dataset?.mountedAt ?? 0)
-          if (stamp > best || (stamp === best && pills.indexOf(pill) > pills.indexOf(keep))) keep = pill
-        }
-        for (const pill of pills) if (pill !== keep) pill.remove()
-      }
-      convergeSwitch()
-      const convergeSwitchLater = window.setTimeout(convergeSwitch, 500)
-      const dialogButton = host.querySelector('[data-view="dialog"]')
-      const mapButton = host.querySelector('[data-view="map"]')
-      const overlay = host.querySelector('.dsh-synapse-overlay')
-      const frame = host.querySelector('iframe')
-      const grip = host.querySelector('.dsh-synapse-grip')
 
-      // --- dragging the pill -------------------------------------------------
-      // A stored position switches the pill from its CSS seat (centred, under the
-      // window chrome) to explicit viewport coordinates; `transform` has to be
-      // dropped with it or the pill would stay half a width to the left.
-      const switchSize = () => ({ width: switchEl.offsetWidth, height: switchEl.offsetHeight })
-      const viewportSize = () => ({ width: window.innerWidth, height: window.innerHeight })
-      const applySwitchPosition = position => {
-        if (position === null) {
-          switchEl.style.removeProperty('left')
-          switchEl.style.removeProperty('top')
-          switchEl.style.removeProperty('transform')
-          return
-        }
-        switchEl.style.left = `${position.left}px`
-        switchEl.style.top = `${position.top}px`
-        switchEl.style.transform = 'none'
-      }
-      const storedSwitchPosition = readSwitchPosition(window.localStorage)
-      if (storedSwitchPosition !== null) {
-        applySwitchPosition(clampSwitchPosition(storedSwitchPosition, viewportSize(), switchSize()))
-      }
-      let switchDrag = null
-      const finishSwitchDrag = event => {
-        if (switchDrag === null) return
-        const drag = switchDrag
-        switchDrag = null
-        switchEl.classList.remove('is-dragging')
-        try { grip.releasePointerCapture(event.pointerId) } catch { /* already released */ }
-        if (drag.moved && drag.position !== null) writeSwitchPosition(window.localStorage, drag.position)
-      }
-      grip.addEventListener('pointerdown', event => {
-        if (event.button !== 0) return
-        event.preventDefault()
-        const rect = switchEl.getBoundingClientRect()
-        switchDrag = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false, position: null }
-        switchEl.classList.add('is-dragging')
-        try { grip.setPointerCapture(event.pointerId) } catch { /* capture is best effort */ }
-      })
-      grip.addEventListener('pointermove', event => {
-        if (switchDrag === null) return
-        const dx = event.clientX - switchDrag.x
-        const dy = event.clientY - switchDrag.y
-        if (!switchDrag.moved && Math.hypot(dx, dy) < 3) return
-        switchDrag.moved = true
-        switchDrag.position = clampSwitchPosition({ left: switchDrag.left + dx, top: switchDrag.top + dy }, viewportSize(), switchSize())
-        applySwitchPosition(switchDrag.position)
-      })
-      grip.addEventListener('pointerup', finishSwitchDrag)
-      grip.addEventListener('pointercancel', finishSwitchDrag)
-      // Double-click resets the pill to its shipped seat.
-      grip.addEventListener('dblclick', () => {
-        clearSwitchPosition(window.localStorage)
-        applySwitchPosition(null)
-      })
-      // Keyboard path: arrows nudge, so the control is usable without a pointer.
-      grip.addEventListener('keydown', event => {
-        const step = { ArrowLeft: [-SWITCH_STEP, 0], ArrowRight: [SWITCH_STEP, 0], ArrowUp: [0, -SWITCH_STEP], ArrowDown: [0, SWITCH_STEP] }[event.key]
-        if (step === undefined) return
-        event.preventDefault()
-        const rect = switchEl.getBoundingClientRect()
-        const position = clampSwitchPosition({ left: rect.left + step[0], top: rect.top + step[1] }, viewportSize(), switchSize())
-        applySwitchPosition(position)
-        writeSwitchPosition(window.localStorage, position)
-      })
-      const keepSwitchInView = () => {
-        const stored = readSwitchPosition(window.localStorage)
-        if (stored !== null) applySwitchPosition(clampSwitchPosition(stored, viewportSize(), switchSize()))
-      }
-      window.addEventListener('resize', keepSwitchInView)
-
-      const setView = view => {
-        const showingMap = view === 'map'
-        dialogButton.classList.toggle('active', !showingMap)
-        dialogButton.setAttribute('aria-pressed', String(!showingMap))
-        mapButton.classList.toggle('active', showingMap)
-        mapButton.setAttribute('aria-pressed', String(showingMap))
-        if (showingMap) ensureDragHole()
-        else removeDragHole()
-        window.requestAnimationFrame(() => { if (showingMap) syncHostSidebar(true) })
-      }
-
-      // --- host chrome contract --------------------------------------------
-      // Keep the host's window-drag rectangles untouched. The host can both
-      // drag and click its own header because its tabs are no-drag children of
-      // the drag header. An iframe cannot punch that hole itself, so add one
-      // transparent no-drag child to the host header covering exactly the
-      // part of the header that the overlay covers. 0..48px of the header
-      // remains draggable; only the overlay's own 48..76px band is cut out.
-      let dragHole = null
-      let dragHoleHeader = null
-      let dragHoleObserver = null
-      const mainHostHeader = () => {
-        // There are several [data-window-drag] elements (conversation header,
-        // sidebar logo row, right tab strip). The right tab strip can sit at
-        // x=windowWidth with a wider right edge, so pick by width among the
-        // ones whose left edge is inside the window. That is the conversation
-        // header the overlay actually overlaps.
-        const headers = [...document.querySelectorAll('[data-window-drag]')]
-          .map(element => ({ element, rect: element.getBoundingClientRect() }))
-          .filter(item => item.rect.width > 0 && item.rect.top <= 1
-            && item.rect.left < window.innerWidth - 1
-            && item.rect.width > window.innerWidth * .4)
-          .sort((a, b) => b.rect.width - a.rect.width)
-        return headers[0]?.element ?? null
-      }
-      const overlayTop = () => {
-        if (document.documentElement.hasAttribute('data-fullscreen')) return 0
-        const styles = getComputedStyle(document.documentElement)
-        const chrome = Number.parseFloat(styles.getPropertyValue('--dsh-frame-chrome-top'))
-        if (Number.isFinite(chrome)) return chrome
-        const clearance = Number.parseFloat(styles.getPropertyValue('--dsh-frame-top-clearance'))
-        return Number.isFinite(clearance) ? clearance : 0
-      }
-      const positionDragHole = () => {
-        if (dragHole === null || dragHoleHeader === null) return
-        if (!dragHoleHeader.isConnected) { ensureDragHole(); return }
-        // Use the same top inset as the overlay instead of reading a hidden
-        // overlay's zero rect while the map is opening.
-        const top = overlayTop()
-        const bottom = dragHoleHeader.getBoundingClientRect().bottom
-        const height = Math.max(0, bottom - top)
-        if (height === 0) { dragHole.style.display = 'none'; return }
-        dragHole.style.display = 'block'
-        dragHole.style.top = `${Math.ceil(top)}px`
-        dragHole.style.height = `${Math.ceil(height)}px`
-      }
-      const removeDragHole = () => {
-        dragHoleObserver?.disconnect()
-        dragHoleObserver = null
-        dragHole?.remove()
-        dragHole = null
-        dragHoleHeader = null
-      }
-      const ensureDragHole = () => {
-        // Windowed: after moving the canvas toolbar below the host header there
-        // are no plugin controls inside 48–76px, so leave the host's drag
-        // rectangles completely alone. Fullscreen: the overlay covers the host
-        // top strip and the tabs/sidebar proxy still need a click hole.
-        if (document.documentElement.dataset.platform !== 'darwin'
-          || !document.documentElement.hasAttribute('data-fullscreen')) { removeDragHole(); return }
-        const header = mainHostHeader()
-        if (header === null) { removeDragHole(); return }
-        if (dragHole === null) {
-          dragHole = document.createElement('div')
-          dragHole.className = 'dsh-synapse-drag-hole'
-          dragHole.setAttribute('aria-hidden', 'true')
-        }
-        if (dragHoleHeader !== header) {
-          dragHole.remove()
-          dragHoleHeader = header
-          header.append(dragHole)
-          dragHoleObserver?.disconnect()
-          dragHoleObserver = new MutationObserver(() => {
-            // React may reconcile the header; keep the hole present.
-            if (dragHole !== null && !dragHole.isConnected && dragHoleHeader === header) {
-              header.append(dragHole)
-              positionDragHole()
-            }
-          })
-          dragHoleObserver.observe(header, { childList: true })
-        }
-        positionDragHole()
-      }
-
-      // --- host sidebar state ---------------------------------------------
-      // The host toggle is the only sidebar control; mirror its state into the
-      // iframe so the plugin sidebar follows it.
-      const findHostSidebarToggle = () => [...document.querySelectorAll('button[aria-label]')]
-        .filter(button => {
-          const label = button.getAttribute('aria-label') ?? ''
-          return /侧边栏|sidebar/i.test(label) && !/右|right/i.test(label)
-        })[0]
-      const readHostSidebarCollapsed = () => {
-        const toggle = findHostSidebarToggle()
-        const label = toggle?.getAttribute('aria-label') ?? ''
-        if (/展开|expand/i.test(label)) return true
-        if (/收起|collapse/i.test(label)) return false
-        return document.querySelector('[data-sidebar-collapsed]') !== null
-      }
-      let lastHostSidebarCollapsed = null
-      const syncHostSidebar = (force = false) => {
-        const collapsed = readHostSidebarCollapsed()
-        if (!force && collapsed === lastHostSidebarCollapsed) return
-        lastHostSidebarCollapsed = collapsed
-        send('synapse:host-sidebar', { collapsed })
-      }
-      const hostSidebarObserver = new MutationObserver(() => {
-        if (overlay.hidden) return
-        syncHostSidebar()
-        syncHostChrome()
-        ensureDragHole()
-      })
-      hostSidebarObserver.observe(document.body, {
-        attributes: true,
-        attributeFilter: ['aria-label', 'data-sidebar-collapsed'],
-        subtree: true,
-      })
-      const computeHostToggleVisible = () => {
-        // Fullscreen hides/covers the host top strip; always offer the proxy.
-        if (document.documentElement.hasAttribute('data-fullscreen')) return false
-        if (overlay.hidden) return true
-        const toggle = findHostSidebarToggle()
-        if (toggle === undefined) return false
-        const rect = toggle.getBoundingClientRect()
-        if (rect.width === 0 || rect.height === 0) return false
-        // Windowed: the host toggle sits above the overlay (bottom < overlay
-        // top). Web: the overlay starts at 0 and covers it, so the plugin shows
-        // its proxy button.
-        return rect.bottom <= overlayTop() + 1
-      }
-      const syncHostChrome = () => {
-        send('synapse:host-chrome', { hostToggleVisible: computeHostToggleVisible() })
-      }
-      const fullscreenObserver = new MutationObserver(() => {
-        if (overlay.hidden) return
-        syncHostChrome()
-        ensureDragHole()
-        positionDragHole()
-      })
-      fullscreenObserver.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['data-fullscreen'],
-      })
-      const onWindowResize = () => {
-        if (overlay.hidden) return
-        ensureDragHole()
-        positionDragHole()
-        syncHostChrome()
-      }
-      window.addEventListener('resize', onWindowResize)
-      const close = () => {
-        window.clearTimeout(mapOpenFallback)
-        mapOpening = false
-        overlay.classList.remove('is-opening')
-        overlay.hidden = true
-        clearLiveSessions()
-        setView('dialog')
-        send('synapse:map-closed')
-      }
-      const send = (type, payload) => { frame.contentWindow?.postMessage({ source: 'dsh-synapse', type, ...payload }, location.origin) }
+      // --- Session metadata sync -------------------------------------------
+      // The map draws one card per Session, so it needs the list metadata even
+      // while the tab is showing something else. Uploads are batched by byte
+      // budget and acknowledged per batch so a failure retries only its tail.
       const SYNC_BATCH_BYTES = 24 * 1024
       const SYNC_DELAY_MS = 300
       const SYNC_TIMEOUT_MS = 15_000
@@ -400,7 +125,6 @@ window.__ModuleLoader__.load({
       let syncPending = false
       let syncRetryDelay = 1_000
       let blockedSnapshot = null
-      let disposed = false
       // One live record per catalogued Session. The pre-0.1.7 Client minted a
       // Session scope on demand for any listed id, so live state was readable
       // for every card; 0.1.7 mints none, so a Chat view is readable only while
@@ -413,7 +137,7 @@ window.__ModuleLoader__.load({
       const ownReferences = new Map()
 
       const publishLiveSession = id => {
-        if (overlay.hidden) return
+        if (!mapAlive()) return
         const text = liveSessions.get(id)?.chat?.getSnapshot()?.legacy.partial?.blocks
           .filter(block => block.kind === 'text').map(block => block.text).join('\n') ?? ''
         const running = ctx.sessions.list.getSnapshot().byId[id]?.running === true
@@ -437,7 +161,7 @@ window.__ModuleLoader__.load({
         const ids = new Set(rows.ids)
         for (const id of rows.ids) {
           const held = ownReferences.has(id)
-          const wanted = !overlay.hidden && rows.byId[id]?.running === true && (held || ctx.sessions.binding(id) === undefined)
+          const wanted = mapAlive() && rows.byId[id]?.running === true && (held || ctx.sessions.binding(id) === undefined)
           if (wanted && !held) {
             try {
               const reference = ctx.sessions.retain(id, { source: SESSION_SOURCE })
@@ -457,7 +181,13 @@ window.__ModuleLoader__.load({
       }
 
       const syncLiveSessions = () => {
-        if (overlay.hidden || disposed) return
+        if (disposed) return
+        // No map is mounted: drop every live subscription instead of walking
+        // the whole catalog on each session-list change.
+        if (!mapAlive()) {
+          if (liveSessions.size > 0) clearLiveSessions()
+          return
+        }
         syncObservedSessions()
         const ids = ctx.sessions.list.getSnapshot().ids
         const present = new Set(ids)
@@ -622,128 +352,198 @@ window.__ModuleLoader__.load({
         syncSessions()
         syncLiveSessions()
         publishLiveSessions()
-        if (!overlay.hidden) {
-          syncTheme()
-          send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
-          send('synapse:current-session', { session: currentSession(ctx) })
+        if (!mapAlive()) return
+        syncTheme()
+        send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
+        send('synapse:current-session', { session: currentSession(ctx) })
+      }
+
+      // --- locate a turn in the native conversation ------------------------
+      // The dock is per Session, so a cross-Session jump moves the map out of
+      // view: re-open its tab on the arriving Session once the surface mounts.
+      let ensureTabTimer = 0
+      const ensureMapTab = (sessionId, attempt = 0) => {
+        window.clearTimeout(ensureTabTimer)
+        ensureTabTimer = 0
+        if (disposed) return
+        // The dock keeps one surface per Session, so opening before the switch
+        // lands would put the tab on the Session we are leaving.
+        const mounted = typeof ctx.sidebarRight.mounted?.getSnapshot === 'function'
+          ? ctx.sidebarRight.mounted.getSnapshot()
+          : null
+        if (mounted === null || mounted === sessionId) {
+          try {
+            ctx.sidebarRight.openTab(TAB_KIND)
+            return
+          } catch { /* the arriving Session has no surface yet */ }
         }
+        if (attempt >= 12) return
+        ensureTabTimer = window.setTimeout(() => ensureMapTab(sessionId, attempt + 1), 120)
       }
-      let mapOpenFallback = 0
-      let mapOpening = false
-      const showMapOverlay = () => {
-        window.clearTimeout(mapOpenFallback)
-        mapOpening = false
-        overlay.hidden = false
-        overlay.classList.remove('is-opening')
-        resumeSync()
-        syncCurrentSession()
-        syncHostSidebar(true)
-        syncHostChrome()
+
+      // Resolve the requested seq to the Chat node that renders it, page history
+      // back when the turn is outside the loaded window, and scroll that node
+      // into the conversation's own viewport.
+      const scrollToSeq = (sessionId, seq) => {
+        let loadRequested = false
+        const tryScroll = attempt => {
+          if (disposed) return
+          const binding = ctx.sessions.binding(sessionId)
+          let chat
+          if (binding !== undefined) {
+            try { chat = ctx.uiConversation.binding(sessionId).target('chat') } catch { chat = undefined }
+          }
+          if (chat === undefined) {
+            if (attempt < 12) window.setTimeout(() => tryScroll(attempt + 1), 250)
+            return
+          }
+          let key
+          for (const node of chat.getSnapshot()?.nodes.values() ?? []) {
+            if (node.anchorSeq === seq) { key = node.key; break }
+          }
+          if (key !== undefined) {
+            const row = document.querySelector(`[data-chat-anchor-key="${CSS.escape(key)}"]`)
+            if (row instanceof HTMLElement) {
+              row.scrollIntoView({ block: 'start', behavior: 'smooth' })
+              return
+            }
+          } else {
+            // The requested turn may sit outside the loaded window; the jump
+            // loader lives on the Session binding, not on the live record.
+            const loadThrough = binding?.session?.loadThrough
+            if (!loadRequested && typeof loadThrough === 'function') {
+              loadRequested = true
+              try { void loadThrough.call(binding.session, seq).catch(() => {}) } catch { /* keep retrying the anchor */ }
+            }
+          }
+          if (attempt < 12) window.setTimeout(() => tryScroll(attempt + 1), 300)
+          else if (key === undefined) send('synapse:bridge-error', { message: '没有在当前会话里找到这一轮，可能已超出可加载的历史范围' })
+        }
+        tryScroll(0)
       }
-      const open = () => {
-        window.clearTimeout(mapOpenFallback)
-        mapOpening = true
-        setView('map')
-        // Keep the iframe laid out while hidden so its canvas can receive a
-        // real scroll offset. display:none would clamp scrollTop back to zero.
-        overlay.hidden = false
-        overlay.classList.add('is-opening')
-        resumeSync()
-        syncHostSidebar(true)
-        syncHostChrome()
-        window.requestAnimationFrame(() => {
-          send('synapse:map-opened')
-          syncCurrentSession()
-        })
-        mapOpenFallback = window.setTimeout(showMapOverlay, 300)
+
+      const locateSession = (sessionId, seq) => {
+        if (typeof sessionId !== 'string' || sessionId === '') return
+        const current = currentSession(ctx)?.id
+        if (current !== sessionId) {
+          try { ctx.uiWorkspace.openSession(sessionId) } catch {
+            send('synapse:bridge-error', { message: NO_SESSION })
+            return
+          }
+          ensureMapTab(sessionId)
+        }
+        if (Number.isInteger(seq)) window.setTimeout(() => scrollToSeq(sessionId, seq), 250)
       }
+
+      // --- components -------------------------------------------------------
       const onFrameLoad = () => {
+        resumeSync()
         syncCurrentSession()
-        syncHostSidebar(true)
-        syncHostChrome()
-        ensureDragHole()
-        if (mapOpening) send('synapse:map-opened')
+        send('synapse:map-opened')
       }
+
+      function SynapseMapTab() {
+        // A pane can hold the map in more than one tab occurrence; each iframe
+        // joins the bridge on mount and leaves it on unmount.
+        const frameRef = React.useRef(null)
+        React.useEffect(() => {
+          const node = frameRef.current
+          if (node !== null) frames.add(node)
+          return () => {
+            if (node !== null) frames.delete(node)
+            clearLiveSessions()
+          }
+        }, [])
+        // The load handler runs even when the pane mounted after the browser
+        // had already cached the page, so join the bridge here as well.
+        const handleLoad = () => {
+          const node = frameRef.current
+          if (node !== null) frames.add(node)
+          onFrameLoad()
+        }
+        return h('div', { className: 'dsh-synapse-tab' },
+          h('iframe', {
+            ref: frameRef,
+            className: 'dsh-synapse-frame',
+            src: MAP_SRC,
+            title: '会话地图',
+            onLoad: handleLoad,
+          }),
+        )
+      }
+
+      function MapGlyph({ size = 16, className } = {}) {
+        return h('svg', { viewBox: '0 0 16 16', width: size, height: size, className, 'aria-hidden': 'true' },
+          h('circle', { cx: 3.4, cy: 4.2, r: 1.6 }),
+          h('circle', { cx: 12.6, cy: 4.2, r: 1.6 }),
+          h('circle', { cx: 8, cy: 12.2, r: 1.6 }),
+          h('path', { d: 'M4.9 4.9 7 11 M11.1 4.9 9 11' }),
+        )
+      }
+
+      function SynapseHeaderButton() {
+        return h('button', {
+          type: 'button',
+          className: 'dsh-synapse-header-button',
+          'aria-label': '打开会话地图',
+          title: '打开会话地图',
+          onClick: () => {
+            try { ctx.sidebarRight.openTab(TAB_KIND) } catch (error) {
+              console.warn('Synapse:', error instanceof Error ? error.message : error)
+            }
+          },
+        }, h(MapGlyph))
+      }
+
+      // --- registrations ----------------------------------------------------
+      ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: TAB_ID,
+        kind: TAB_KIND,
+        title: () => '会话地图',
+        guide: [{
+          id: 'dsh-synapse-map',
+          order: 72,
+          title: () => '会话地图',
+          description: () => '把会话、追问和分支铺成一张地图；点卡片在左侧对话里定位到那一轮。',
+          icon: MapGlyph,
+        }],
+      }), 'synapse: right sidebar tab type')
+      ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () =>
+        ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, SynapseMapTab),
+      ), 'synapse: right sidebar tab body')
+      ctx.effect(() => ctx.slots.inject('conversation.session.header.utilities', () =>
+        ctx.slots.register({ name: 'conversation.session.header.utilities', id: TAB_ID, order: 10 }, SynapseHeaderButton),
+      ), 'synapse: conversation header button')
+
+      // --- messages ---------------------------------------------------------
       const onMessage = event => {
         if (event.origin !== location.origin || event.data?.source !== 'dsh-synapse') return
-        if (event.data.type === 'synapse:close') return close()
         if (event.data.type === 'synapse:map-ready') {
-          showMapOverlay()
-          syncHostSidebar(true)
-          syncHostChrome()
-          ensureDragHole()
+          syncCurrentSession()
           return
         }
         if (event.data.type === 'synapse:toggle-host-sidebar') {
           try {
             if (typeof ctx.layout?.toggleSidebar === 'function') ctx.layout.toggleSidebar()
-            else findHostSidebarToggle()?.click()
-          } catch { /* host DOM/API fallback already attempted */ }
+          } catch { /* the host owns the sidebar */ }
           return
         }
         if (event.data.type === 'synapse:request-current') {
-          send(overlay.hidden ? 'synapse:map-closed' : 'synapse:map-visible')
+          send('synapse:map-visible')
           publishLiveSessions()
+          syncTheme()
           send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
           return send('synapse:current-session', { session: currentSession(ctx) })
         }
-        if (event.data.type === 'synapse:open-session') {
-          // 0.1.7 moved navigation out of the Session Controller: selecting a
-          // Session and showing its Conversation is one Workspace UI action.
-          try { ctx.uiWorkspace.openSession(event.data.sessionId); close() } catch { send('synapse:bridge-error', { message: NO_SESSION }) }
-          // Best-effort anchor to the requested turn: chat nodes expose their
-          // source event seq (anchorSeq) and render with data-chat-anchor-key,
-          // so resolve seq -> node key -> scroll once the view materializes.
-          const seq = event.data.seq
-          if (Number.isInteger(seq)) {
-            // Set once, on the first attempt where the chat target exists. A
-            // 300 ms first attempt can run before the conversation view attaches.
-            let loadRequested = false
-            const tryScroll = attempt => {
-              // The chat target appears only once the conversation view attaches.
-              // A non-running Session can still have an empty record at this
-              // point; refresh it instead of dereferencing record.chat blindly.
-              if (disposed) return
-              // The map is now closed: borrow the conversation's own binding
-              // for this jump without reattaching background subscriptions.
-              const binding = ctx.sessions.binding(event.data.sessionId)
-              let chat
-              if (binding !== undefined) {
-                try { chat = ctx.uiConversation.binding(event.data.sessionId).target('chat') } catch { /* retry after the view attaches */ }
-              }
-              if (chat === undefined) {
-                if (attempt < 5) window.setTimeout(() => tryScroll(attempt + 1), 500)
-                return
-              }
-              let key = undefined
-              for (const node of chat.getSnapshot()?.nodes.values() ?? []) {
-                if (node.anchorSeq === seq) { key = node.key; break }
-              }
-              if (key !== undefined) {
-                const row = document.querySelector(`[data-chat-anchor-key="${CSS.escape(key)}"]`)
-                if (row instanceof HTMLElement) row.scrollIntoView({ block: 'start' })
-                return
-              }
-              // The requested turn may sit outside the loaded window; the jump
-              // loader lives on the Session binding, not on the live record.
-              // paging history back through the seq, then the retry reads the
-              // rebuilt node set.
-              const loadThrough = binding?.session?.loadThrough
-              if (!loadRequested && typeof loadThrough === 'function') {
-                loadRequested = true
-                try { void loadThrough.call(binding.session, seq).catch(() => {}) } catch { /* keep retrying the anchor */ }
-              }
-              if (attempt < 5) window.setTimeout(() => tryScroll(attempt + 1), 500)
-            }
-            window.setTimeout(() => tryScroll(0), 300)
-          }
+        if (event.data.type === 'synapse:locate' || event.data.type === 'synapse:open-session') {
+          locateSession(event.data.sessionId, Number.isInteger(event.data.seq) ? event.data.seq : undefined)
           return
         }
         if (event.data.type === 'synapse:activate-session') {
           // Bidirectional current-session sync: switch DSH's current session
-          // without closing the map; the sessions-list subscription re-sends
-          // synapse:current-session so the map follows the new highlight.
+          // and keep the map reachable on the arriving Session's dock.
           try { ctx.uiWorkspace.openSession(event.data.sessionId) } catch { send('synapse:bridge-error', { message: NO_SESSION }) }
+          ensureMapTab(event.data.sessionId)
           return
         }
         if (event.data.type === 'synapse:archive-session') {
@@ -795,14 +595,7 @@ window.__ModuleLoader__.load({
           }).catch(() => { send('synapse:bridge-error', { requestId: event.data.requestId, message: 'DSH 会话创建失败，请先在 DSH 选择工作目录' }) })
         }
       }
-      const onKeyDown = event => {
-        // Escape is owned by the map even while the host switch has focus.
-        // Forward it to the iframe's ordered dismiss path; leave via the pill.
-        if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 && !overlay.hidden) {
-          event.preventDefault()
-          send('synapse:escape')
-        }
-      }
+
       // Follow DSH's live theme switch: body[data-ds-dark-theme] is the web
       // client's dark-mode signal, mirrored into the map iframe via synapse:theme.
       const themeObserver = typeof MutationObserver === 'undefined'
@@ -813,34 +606,20 @@ window.__ModuleLoader__.load({
       }
       const unsubscribeSessions = ctx.sessions.list.subscribe(syncCurrentSession)
       const unsubscribeWorkspaces = ctx.workspaces.list.subscribe(syncCurrentSession)
-      dialogButton.addEventListener('click', close)
-      mapButton.addEventListener('click', open)
-      frame.addEventListener('load', onFrameLoad)
       window.addEventListener('message', onMessage)
-      window.addEventListener('keydown', onKeyDown)
       ctx.effect(() => () => {
         disposed = true
         window.clearTimeout(syncTimer)
-        window.clearTimeout(mapOpenFallback)
+        window.clearTimeout(ensureTabTimer)
         syncController?.abort()
-        dialogButton.removeEventListener('click', close)
-        mapButton.removeEventListener('click', open)
-        frame.removeEventListener('load', onFrameLoad)
         window.removeEventListener('message', onMessage)
-        window.removeEventListener('keydown', onKeyDown)
-        window.removeEventListener('resize', keepSwitchInView)
         themeObserver?.disconnect()
         unsubscribeSessions()
         unsubscribeWorkspaces()
         clearLiveSessions()
         acknowledgedSessions.clear()
         uncertainSessions.clear()
-        window.clearTimeout(convergeSwitchLater)
-        hostSidebarObserver.disconnect()
-        fullscreenObserver.disconnect()
-        removeDragHole()
-        window.removeEventListener('resize', onWindowResize)
-        host.remove()
+        frames.clear()
         style.remove()
       }, 'synapse: web workspace switch')
     }

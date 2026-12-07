@@ -88,17 +88,16 @@ Let DSH choose a free port when 3080 is occupied:
 dsh web --port 0
 ```
 
-Open the top **Session Map** switch after startup. Do not run two `dsh web` processes that share the same profile.
+Open the map from the map icon in the conversation header (or the **Session Map** card in the right Sidebar guide) after startup. Do not run two `dsh web` processes that share the same profile.
 
 ## Usage
 
 1. Select a working directory in DSH or open an existing session.
 2. Send at least one message so the session enters workspace history.
-3. Open **Session Map** from the top switch.
-4. Click a card or sidebar session to synchronize the current session between the map and native chat.
+3. Open the map from the conversation header icon or the **Session Map** guide card; the right column pushes in and the native conversation stays on the left.
+4. Click any card: the conversation switches to that session and scrolls to the turn. A turn outside the loaded window is paged back before scrolling.
 5. Use **Branch** on a completed answer to preserve an alternative path.
-6. Click a card to open the reading panel; double-click its title to open the complete conversation.
-7. Use **Open in DSH** or the top **Dialogue** switch to return to native chat.
+6. Drag the column edge to resize, or use the panel control for fullscreen. Collapse the column to return to plain chat.
 
 The canvas supports:
 
@@ -244,7 +243,7 @@ A leftover `allowBuilds` key in `pnpm-workspace.yaml` is harmless and may also b
 - DSH session logs own the actual conversation content.
 - Synapse `workspaces.json` stores only canvas metadata, layout, and branch anchors.
 - Deleting `workspaces.json` loses canvas layout, never DSH sessions.
-- Projected message text is capped at 8000 characters; longer card text ends with “—…（详情查看全文）”, while the full content remains available in conversation details.
+- Projected message text is capped at 8000 characters; longer card text is truncated, and the full content is one card click away in the native conversation.
 - The plugin starts no second Web server and creates no second agent system.
 
 See [Architecture and runtime boundaries](../architecture.md) for details.

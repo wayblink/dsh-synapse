@@ -18,7 +18,9 @@ const page = vm.runInNewContext(`(${between(sources['index.js'], 'function page(
 const redirect = /path: '\/synapse', handler: ([^\n]+?) \}\), 'synapse: redirect'/.exec(sources['index.js'])
 assert(redirect, 'Missing map redirect handler')
 const redirectHandler = vm.runInNewContext(`(${redirect[1]})`)
-const iframePath = /<iframe[^>]*\bsrc="([^"]+)"/.exec(sources['client.js'])?.[1]
+// The right-Sidebar tab loads the plugin's own page; only its path takes part
+// in the deployment prefix, the query tells the page it is embedded.
+const iframePath = /\bMAP_SRC = '([^']+)'/.exec(sources['client.js'])?.[1]
 // The relative URL is independent of whether the caller awaits the response.
 const syncPath = /\bfetch\('([^']+)'/.exec(sources['client.js'])?.[1]
 const logoPath = /url\(['"]?([^'")]*deepseek-mark\.svg)['"]?\)/.exec(sources['styles.css'])?.[1]
@@ -68,6 +70,9 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     const hostBase = `${origin}${prefix}`
     const mapUrl = new URL(iframePath, hostBase)
     assert.equal(mapUrl.pathname, `${prefix}synapse/`)
+    // The dock loads the map with `?embed=1`; a dropped query would bring back
+    // the page's own chrome inside the pane.
+    assert.equal(mapUrl.searchParams.get('embed'), '1')
     const documentResponse = await fetch(mapUrl)
     assert.equal(documentResponse.status, 200)
     const html = await documentResponse.text()
@@ -87,7 +92,8 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     noSlash.pathname = noSlash.pathname.slice(0, -1)
     const redirected = await fetch(noSlash)
     assert.equal(redirected.status, 200)
-    assert.equal(redirected.url, mapUrl.href)
+    // The relative redirect lands on the page itself, prefix intact.
+    assert.equal(new URL(redirected.url).pathname, `${prefix}synapse/`)
 
     const syncUrl = new URL(syncPath, hostBase)
     assert.equal(syncUrl.pathname, `${prefix}synapse/api/sessions/sync`)

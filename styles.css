@@ -707,3 +707,12 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 }
 .canvas-controls .canvas-more-button { height: 36px; min-width: 36px; border: 1px solid var(--select-border); border-radius: 9px; background: var(--select-surface); }
 .canvas-controls .canvas-more-button:hover, .canvas-controls .canvas-more-button[aria-expanded="true"] { background: var(--select-hover); }
+
+/* Embedded in the right Sidebar (?embed=1): the dock draws the chrome, so the
+   page gives that space to the canvas and keeps only its own sidebar rail. */
+.synapse-shell.embedded { grid-template-rows: 0 minmax(0, 1fr); }
+.synapse-shell.embedded > .topbar { display: none; }
+.synapse-shell.embedded .canvas-top-controls { top: 10px; right: 10px; }
+.synapse-shell.embedded .canvas-bottom-controls { right: 10px; bottom: 10px; left: 10px; }
+.synapse-shell.embedded .canvas-focus-label { top: 10px; left: 10px; max-width: calc(100% - 20px); }
+.synapse-shell.embedded .card-inspector { display: none; }

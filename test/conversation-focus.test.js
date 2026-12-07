@@ -37,6 +37,8 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   const frames = []
   const posts = []
   const bodyRequests = []
+  // The map no longer renders a card inspector: nothing may open one.
+  const inspectorCalls = []
   const viewport = new HTMLElement()
   viewport.getBoundingClientRect = () => ({ width: 1000, height: 700, left: 0, top: 0 })
   let rendered = ''
@@ -56,11 +58,13 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     },
     document: { hidden: false, querySelector: selector => selector === '.canvas-viewport' ? viewport : null },
     window: {
-      location: { origin: 'http://local' },
+      // The map runs as its own page here, not inside the right-Sidebar dock.
+      location: { origin: 'http://local', search: '' },
       addEventListener: (type, listener) => hostListeners.set(type, listener),
       requestAnimationFrame: callback => { frames.push(callback); return frames.length },
       clearTimeout() {}, setTimeout() {},
     },
+    URLSearchParams,
     app: { addEventListener: (type, listener) => appListeners.set(type, listener) },
     messagesFor: value => value.messages,
     escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])),
@@ -78,7 +82,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     loadThreadHistory: async () => {},
     post: (type, payload) => posts.push({ type, ...payload }),
     setError: error => { context.state.error = String(error) },
-    openCardInspector: id => { context.state.inspectorCardId = id },
+    openCardInspector: id => { inspectorCalls.push(id); context.state.inspectorCardId = id },
     persistCollapsedCards: () => context.invalidateCanvasGraph(),
     persistCardPositions() {},
     localStorage: { setItem() {} },
@@ -90,6 +94,8 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   })
   vm.runInContext([
     cacheSource,
+    // The page's own `?embed=1` switch: a standalone map is not embedded.
+    snippet('const EMBEDDED =', 'const state = '),
     snippet('function resetCanvasCamera(', 'async function api('),
     snippet('function visibleThreads(', 'function persistedMessagesFor('),
     snippet('function sessionSignature(', 'function workspaceChoices('),
@@ -108,12 +114,19 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
   ].join('\n'), context)
   context.render()
   return {
-    context, state: context.state, posts, bodyRequests, viewport,
+    context, state: context.state, posts, bodyRequests, viewport, inspectorCalls,
     get html() { return rendered },
     render: () => context.render(),
     drainFrames() { while (frames.length) frames.shift()() },
     click: (action, fields = {}) => appListeners.get('click')({ target: new HTMLElement({ action, ...fields }), detail: 1 }),
-    clickCard: card => appListeners.get('click')({ target: new HTMLElement({ thread: card.dshThreadId, cardId: card.id }), detail: 1 }),
+    clickCard: card => appListeners.get('click')({
+      target: new HTMLElement({
+        thread: card.dshThreadId,
+        cardId: card.id,
+        seq: Number.isInteger(card.sourceSeq) ? String(card.sourceSeq) : undefined,
+      }),
+      detail: 1,
+    }),
     async navigate(sessionId, fields = {}) {
       hostListeners.get('message')({ origin: 'http://local', data: { source: 'dsh-synapse', type: 'synapse:current-session', session: { id: sessionId, ...fields } } })
       await Promise.resolve()
@@ -190,7 +203,7 @@ test('selecting a child focuses its descendants and preserves collapse preferenc
   assert.match(scopeControls, /data-action="focus-thread" aria-pressed="true"/)
 })
 
-test('canvas branch clicks activate DSH and open the inspector while keeping the focus root and camera', async () => {
+test('canvas branch clicks locate the turn in the native conversation without opening an inspector', async () => {
   const h = harness()
   await h.click('focus-thread')
   h.drainFrames()
@@ -198,9 +211,13 @@ test('canvas branch clicks activate DSH and open the inspector while keeping the
   const card = h.state.canvasCards.find(card => card.dshThreadId === 'child')
   await h.clickCard(card)
   assert.equal(h.state.activeId, 'child')
-  assert.equal(h.state.inspectorCardId, card.id)
   assert.equal(h.state.focusedThreadId, 'root')
-  assert.deepEqual(h.posts.at(-1), { type: 'synapse:activate-session', sessionId: 'session-child' })
+  // The native transcript is the only reading surface: the card asks the Host
+  // to select its Session and scroll to that turn, and opens nothing here.
+  assert.deepEqual(h.posts.at(-1), { type: 'synapse:locate', sessionId: 'session-child', seq: card.sourceSeq })
+  assert.equal(h.state.inspectorCardId, null)
+  assert.deepEqual(h.inspectorCalls, [])
+  assert.doesNotMatch(h.html, /card-inspector/)
   await h.navigate('session-child')
   assert.equal(h.state.focusedThreadId, 'root')
   assert.equal(h.state.selectedCardId, card.id)

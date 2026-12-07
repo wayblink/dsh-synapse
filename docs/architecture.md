@@ -15,6 +15,14 @@ The plugin:
 - does not replace DSH authentication or permission checks;
 - stays inert in a profile that does not list it, so installing it into the wrong profile only means the map never appears (see the installation table in the user guide).
 
+## Right Sidebar integration
+
+The browser half owns no full-page shell. It registers a right-Sidebar tab type through `ctx.sidebarRightTabs.register({ id, kind, title, guide })`, registers that tab's body in the `sidebar.right.pane.tab` slot, and contributes its entry button to `conversation.session.header.utilities`. Opening the tab makes the layout push the conversation left rather than covering it, so the native conversation keeps its own scrolling, selection, and composer.
+
+The tab body is an iframe of this plugin's own Host page (`/synapse/?embed=1`), not of the DSH application: the page contains only the canvas, so it needs no second Session controller, composer, or authentication state. Inside the dock the page drops its standalone tab strip, starts with its own sidebar collapsed, and frames the canvas once on arrival. Theme and dark mode still arrive through the existing `synapse:*` postMessage bridge.
+
+A card click posts `synapse:locate { sessionId, seq }`. The bridge opens the Session through the Workspace UI, resolves `seq` to the Chat node whose `anchorSeq` matches, and scrolls that node's `[data-chat-anchor-key]` row into view. A turn outside the loaded window is paged back with `ISession.loadThrough(seq)` before the retry; failure is reported instead of silently doing nothing. Because the dock stores its layout per Session, a cross-Session jump re-opens the map tab on the arriving Session's surface. The map no longer renders conversation content itself: the native transcript is the only reading surface.
+
 ## Conversation ownership
 
 DSH session logs remain the source of truth for conversation content and lifecycle. Native DSH operations own:
