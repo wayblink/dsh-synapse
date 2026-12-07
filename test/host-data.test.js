@@ -206,6 +206,24 @@ test('host card and list renderers emit escaped plain text and stable selectors'
   assert.doesNotMatch(list, /<script>|<img/)
 })
 
+test('visualization results use the civil-facing Chinese badge label', () => {
+  const cards = new HostCardAdapter(snapshot({
+    cards: [card('turn:viz', {
+      answerPreview: '回答',
+      status: 'answered',
+      results: [{ kind: 'visualization', runId: 'run:viz' }],
+    })],
+    edges: [],
+    activePath: ['turn:viz'],
+    selectedCardId: null,
+    readingCardId: null,
+  })).adapt()
+  const html = renderHostCard(cards[0], { childCounts: new Map() })
+  assert.match(html, />图表<\/button>/)
+  assert.doesNotMatch(html, />visualization<\/button>/)
+  assert.match(html, /data-run="run:viz"/)
+})
+
 test('view state schema validates camera, positions and enum values', () => {
   const restored = normalizeViewState({
     version: 1,

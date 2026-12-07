@@ -4,6 +4,8 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import vm from 'node:vm'
 
+import { normalizeViewState } from '../host-data.js'
+
 const root = new URL('../', import.meta.url)
 const read = path => readFile(new URL(path, root), 'utf8')
 const app = await read('app.js')
@@ -198,4 +200,27 @@ test('the DSH page keeps its original asset path and never loads host-data.js', 
   assert.match(page, /browser-cache\.js/)
   assert.match(page, /app\.js/)
   assert.doesNotMatch(page, /host-data\.js|frame\.js/)
+})
+
+test('host view changes report the optimistic selection instead of the previous snapshot selection', () => {
+  const context = vm.createContext({
+    state: {
+      selectedCardId: 'turn:optimistic',
+      hostSnapshot: { selectedCardId: 'turn:previous' },
+      canvasCamera: { x: 10, y: 20 },
+      zoom: 1.5,
+      cardPositions: new Map([['turn:optimistic', { x: 30, y: 40 }]]),
+      collapsedCardIds: new Set(['turn:parent']),
+      hostScopeMode: 'branch',
+      layoutMode: 'horizontal',
+      hostListMode: true,
+    },
+    HostData: { normalizeViewState },
+  })
+  vm.runInContext(slice(app, 'function hostViewState()', 'function hostActiveEndpoint('), context)
+  const viewState = context.hostViewState()
+  assert.equal(viewState.selectedCardId, 'turn:optimistic')
+  assert.equal(viewState.scopeMode, 'branch')
+  assert.equal(viewState.layoutMode, 'horizontal')
+  assert.equal(viewState.listMode, true)
 })

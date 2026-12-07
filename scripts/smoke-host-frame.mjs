@@ -29,7 +29,7 @@ const snapshot = {
       id: 'turn:1', parentId: null, sourceNodeId: 'node-1', responseNodeId: 'answer-1',
       kind: 'question', variant: 'standard', title: '问题 <一>',
       answerPreview: '**回答** <img src=x onerror=alert(1)>', createdAt: '2026-12-07T10:00:00.000Z',
-      status: 'answered', latestRunId: 'run-1', results: [{ kind: 'chart', runId: 'run-1' }],
+      status: 'answered', latestRunId: 'run-1', results: [{ kind: 'visualization', runId: 'run-1' }],
     },
     {
       id: 'turn:2', parentId: 'turn:1', sourceNodeId: 'node-2', responseNodeId: 'answer-2',
@@ -84,6 +84,7 @@ frame.addEventListener('load', () => {
       check('card-radius', standard && frame.contentWindow.getComputedStyle(standard).borderRadius === '10px')
       check('plain-text-preview', standard?.textContent.includes('**回答** <img src=x onerror=alert(1)>'))
       check('no-injected-image', doc.querySelectorAll('img').length === 0)
+      check('visualization-label', [...doc.querySelectorAll('.host-result-badge')].some(badge => badge.textContent === '图表'))
       check('no-dsh-actions', doc.querySelectorAll('[data-action="create-session"], [data-action="open-branch"], [data-action="open-continue"], [data-action="open-dsh"]').length === 0)
       check('theme-token', doc.documentElement.style.getPropertyValue('--map-page').trim() === '#f7f7f2')
       standard.querySelector('.thread-title').click()

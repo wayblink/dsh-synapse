@@ -2208,7 +2208,7 @@ function hostViewState() {
     camera: { ...state.canvasCamera, zoom: state.zoom },
     positions: Object.fromEntries(state.cardPositions),
     collapsedIds: [...state.collapsedCardIds],
-    selectedCardId: state.hostSnapshot?.selectedCardId ?? null,
+    selectedCardId: state.selectedCardId,
     scopeMode: state.hostScopeMode,
     layoutMode: state.layoutMode,
     listMode: state.hostListMode,

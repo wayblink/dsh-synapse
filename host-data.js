@@ -371,7 +371,7 @@ const STATUS_ICONS = Object.freeze({
   answered: '●', running: '◌', waiting_input: '…', failed: '×', cancelled: '−', unanswered: '—',
 })
 const KIND_LABELS = Object.freeze({ question: '问题', followup: '追问', side: '旁问' })
-const RESULT_LABELS = Object.freeze({ quiz: '测验', research: '研究', chart: '图表', map: '地图', diagram: '示意图' })
+const RESULT_LABELS = Object.freeze({ quiz: '测验', research: '研究', chart: '图表', visualization: '图表', map: '地图', diagram: '示意图' })
 
 function resultBadge(card, result) {
   const label = RESULT_LABELS[result.kind] ?? result.kind
