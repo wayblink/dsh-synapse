@@ -94,7 +94,7 @@ Open the map from the map icon in the conversation header (or the **Session Map*
 
 1. Select a working directory in DSH or open an existing session.
 2. Send at least one message so the session enters workspace history.
-3. Open the map from the conversation header icon or the **Session Map** guide card; the right column pushes in and the native conversation stays on the left. The docked map drops its own session sidebar; the host sidebar owns workspace and session navigation.
+3. Open the map from the conversation header icon or the **Session Map** guide card; the right column pushes in and the native conversation stays on the left. The docked map drops its own session sidebar; the host sidebar owns workspace and session navigation. The map never opens itself: switching to or starting a session leaves the column as it is, and the tab only appears through that icon, the guide, or a jump made from inside the map.
 4. Click any card: the conversation switches to that session and scrolls to the turn. A turn outside the loaded window is paged back before scrolling. Locate returns to the last selected card even after the selection is cleared or the dock remounts.
 5. Use **Branch** on a completed answer to preserve an alternative path.
 6. Drag the column edge to resize, or use the panel control for fullscreen. Collapse the column to return to plain chat.

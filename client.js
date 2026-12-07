@@ -362,8 +362,10 @@ window.__ModuleLoader__.load({
       }
 
       // --- locate a turn in the native conversation ------------------------
-      // The dock is per Session, so a cross-Session jump moves the map out of
-      // view: re-open its tab on the arriving Session once the surface mounts.
+      // The dock is per Session, so a cross-Session jump made *from the map*
+      // moves the map out of view: re-open its tab on the arriving Session
+      // once the surface mounts. This is the only path that may open the tab on
+      // its own — a native Session switch never does (see below).
       let ensureTabTimer = 0
       const ensureMapTab = (sessionId, attempt = 0) => {
         window.clearTimeout(ensureTabTimer)
@@ -377,7 +379,6 @@ window.__ModuleLoader__.load({
         if (mounted === null || mounted === sessionId) {
           try {
             ctx.sidebarRight.openTab(TAB_KIND)
-            followMap = true
             return
           } catch { /* the arriving Session has no surface yet */ }
         }
@@ -494,7 +495,6 @@ window.__ModuleLoader__.load({
           onClick: () => {
             try {
               ctx.sidebarRight.openTab(TAB_KIND)
-              followMap = true
             } catch (error) {
               console.warn('Synapse:', error instanceof Error ? error.message : error)
             }
@@ -502,36 +502,13 @@ window.__ModuleLoader__.load({
         }, h(MapGlyph))
       }
 
-      // While the map is open it follows the Conversation: the dock keeps one
-      // surface per Session, so a native switch lands on a surface without the
-      // map tab and the panel would go blank. Track "the user keeps the map
-      // open" from the tab inventory and re-open it on the arriving Session.
-      const mapTabs = () => {
-        try {
-          const tabs = ctx.sidebarRight.openTabs?.getSnapshot?.()
-          return Array.isArray(tabs) ? tabs.filter(tab => tab.kind === TAB_KIND) : []
-        } catch { return [] }
-      }
-      let followMap = mapTabs().length > 0
-      let unsubscribeTabs = () => {}
-      let unsubscribeMounted = () => {}
-      const mountedTab = ctx.sidebarRight.mounted
-      if (typeof ctx.sidebarRight.openTabs?.subscribe === 'function') {
-        unsubscribeTabs = ctx.sidebarRight.openTabs.subscribe(() => {
-          // Open from the guide or a restored layout counts too: follow while
-          // any copy is open, stop as soon as the user closes the last one.
-          followMap = mapTabs().length > 0
-        })
-      }
-      if (typeof mountedTab?.subscribe === 'function') {
-        unsubscribeMounted = mountedTab.subscribe(() => {
-          if (!followMap || disposed) return
-          const sessionId = mountedTab.getSnapshot()
-          if (typeof sessionId !== 'string' || sessionId === '') return
-          if (mapTabs().some(tab => tab.sessionId === sessionId)) return
-          ensureMapTab(sessionId)
-        })
-      }
+      // The map never opens itself on a Session switch. The dock keeps one
+      // surface per Session, and following the native switch used to re-open
+      // the tab on every Session the user opened — a brand-new Session landed
+      // with the panel already taken. Opening is therefore explicit only: the
+      // header button, the guide entry, or a jump the map itself initiates
+      // (`ensureMapTab` from locate/activate). A Session's own persisted
+      // layout still restores what was open in that Session.
 
       // --- registrations ----------------------------------------------------
       ctx.effect(() => ctx.sidebarRightTabs.register({
@@ -649,8 +626,6 @@ window.__ModuleLoader__.load({
         disposed = true
         window.clearTimeout(syncTimer)
         window.clearTimeout(ensureTabTimer)
-        unsubscribeTabs()
-        unsubscribeMounted()
         syncController?.abort()
         window.removeEventListener('message', onMessage)
         themeObserver?.disconnect()

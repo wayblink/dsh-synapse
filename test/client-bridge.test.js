@@ -559,8 +559,6 @@ async function loadBridge(options = {}) {
       mountedSession = value
       for (const listener of [...mountedListeners]) listener()
     },
-    // The user closes every copy of the map through the dock's own controls.
-    closeMapTabs: () => { inventoryEntries.length = 0; publishInventory() },
     inventory: () => [...inventoryEntries],
     message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-synapse', ...data } }),
     anchorScrolled: () => anchorScrolled,
@@ -1251,7 +1249,7 @@ test('sends the current Session before the workspace list so the map opens the r
   assert.ok(current < workspaces, 'current-session must land before the workspace list')
 })
 
-test('re-opens the map tab when the Conversation switches Sessions while the map is open', async () => {
+test('leaves the map closed when the Conversation switches Sessions natively', async () => {
   const bridge = await loadBridge({
     sessions: [
       sessionRow('session-a', { retainedBy: { mainView: 1 } }),
@@ -1263,25 +1261,11 @@ test('re-opens the map tab when the Conversation switches Sessions while the map
   assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
   assert.deepEqual(bridge.inventory().map(entry => entry.sessionId), ['session-a'])
 
-  // A native switch moves the dock to another Session whose surface has no map
-  // tab; the open map follows instead of leaving the panel blank.
+  // The tab belongs to session-a. Opening session-b must not pull the map onto
+  // it: only a jump the map itself starts re-opens the tab (`ensureMapTab`).
   bridge.setMountedSession('session-b')
-  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map', 'dsh-synapse-map'])
-  assert.deepEqual(bridge.inventory().map(entry => entry.sessionId), ['session-a', 'session-b'])
-})
-
-test('stops following Session switches once every map tab is closed', async () => {
-  const bridge = await loadBridge({
-    sessions: [
-      sessionRow('session-a', { retainedBy: { mainView: 1 } }),
-      sessionRow('session-b'),
-    ],
-    mountedSession: 'session-a',
-  })
-  bridge.clickHeader()
-  bridge.closeMapTabs()
-  bridge.setMountedSession('session-b')
-  assert.equal(bridge.openTabs().length, 1)
+  assert.deepEqual(bridge.openTabs(), ['dsh-synapse-map'])
+  assert.deepEqual(bridge.inventory().map(entry => entry.sessionId), ['session-a'])
 })
 
 test('opens the map tab immediately when the dock exposes no mounted Session', async () => {
