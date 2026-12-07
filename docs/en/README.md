@@ -105,6 +105,7 @@ The canvas supports:
 - Panning and zooming up to 4×.
 - Dragging cards with persisted positions.
 - Expanding or collapsing descendant conversation subtrees.
+- The map opens scoped to the current conversation and its derived branches; the Workspace button widens it to every session in the workspace, and the choice is remembered.
 - Showing only the selected session and its derived branches while keeping the current camera and zoom.
 - One-click centering on the current session.
 - Smooth card scrolling and Markdown table rendering.

@@ -85,6 +85,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     openCardInspector: id => { inspectorCalls.push(id); context.state.inspectorCardId = id },
     persistCollapsedCards: () => context.invalidateCanvasGraph(),
     persistCardPositions() {},
+    persistScopeMode() {},
     localStorage: { setItem() {} },
     pointerDownPosition: null,
     render() {

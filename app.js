@@ -97,6 +97,18 @@ const CARD_GAP_X = 42
 const LAYOUT_MODE_KEY = 'dsh-synapse:layout-mode:v1'
 const LAYOUT_MODES = ['vertical', 'horizontal', 'serpentine']
 const DEFAULT_LAYOUT_MODE = 'vertical'
+const SCOPE_MODE_KEY = 'dsh-synapse:scope-mode:v1'
+const SCOPE_MODES = ['conversation', 'workspace']
+const DEFAULT_SCOPE_MODE = 'conversation'
+const readScopeMode = () => {
+  try {
+    const stored = localStorage.getItem(SCOPE_MODE_KEY)
+    return SCOPE_MODES.includes(stored) ? stored : DEFAULT_SCOPE_MODE
+  } catch { return DEFAULT_SCOPE_MODE }
+}
+const persistScopeMode = mode => {
+  try { localStorage.setItem(SCOPE_MODE_KEY, mode) } catch { /* Private browsing may disable local storage. */ }
+}
 const readLayoutMode = () => {
   try {
     const stored = localStorage.getItem(LAYOUT_MODE_KEY)
@@ -122,7 +134,7 @@ const DETAIL_PAGE_MESSAGES = 40
 // and the map draws its own sidebar toggle (there is no host overlay to cover).
 const EMBEDDED = new URLSearchParams(window.location.search).get('embed') === '1'
 const state = {
-  summaries: [], workspace: null, activeId: null, selectedCardId: null, mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
+  summaries: [], workspace: null, activeId: null, selectedCardId: null, mode: 'canvas', zoom: 1, layoutMode: readLayoutMode(), scopeMode: readScopeMode(), currentDsh: null, sidebarCollapsed: EMBEDDED, hostToggleVisible: !EMBEDDED,
   focusedThreadId: null, canvasFocusRevision: 0,
   dshWorkspaces: [], selectedDshWorkspaceId: null,
   historyBySession: new Map(), historyRequests: new Map(), pendingReplies: new Map(), pendingRpc: new Map(), liveReplies: new Map(),
@@ -2343,7 +2355,7 @@ function syncCanvasDraft() {
 function canvasScopeControls(threads) {
   const focused = state.focusedThreadId !== null
   const canFocus = threads.some(thread => thread.id === state.activeId)
-  return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示选中会话及其派生分支" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
+  return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" title="显示当前工作区的所有会话" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示当前会话及其派生分支（默认）" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
 }
 function layoutSwitch() {
   const options = [
@@ -3214,7 +3226,6 @@ function setCanvasFocus(threadId) {
 
 function reconcileCanvasFocus(threads, switched = false) {
   if (switched) {
-    // A different workspace starts in its own all-conversation view.
     state.focusedThreadId = null
     state.canvasFocusRevision++
     state.canvasNeedsCenter = false
@@ -3222,6 +3233,12 @@ function reconcileCanvasFocus(threads, switched = false) {
     && !threads.some(thread => thread.id === state.focusedThreadId)) {
     setCanvasFocus(null)
   }
+  if (state.scopeMode !== 'conversation' || state.focusedThreadId !== null) return
+  // Opening the map starts on the current conversation (plus its derived
+  // branches): a workspace with dozens of sessions turned it into noise. An
+  // explicit focus is kept; session switches update it from current-session.
+  const current = threads.find(thread => thread.dshSessionId === state.currentDsh?.id)
+  if (current !== undefined) setCanvasFocus(current.id)
 }
 
 function queueActiveCardFocus() {
@@ -3690,8 +3707,11 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'archive-thread' && thread !== undefined) await archiveThread(thread)
     if (button.dataset.action === 'focus-thread' || button.dataset.action === 'show-workspace') {
       if (state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
-      if (button.dataset.action === 'focus-thread' && state.focusedThreadId !== null) return
-      if (setCanvasFocus(button.dataset.action === 'show-workspace' ? null : state.activeId)) render()
+      const workspaceScope = button.dataset.action === 'show-workspace'
+      if (!workspaceScope && state.focusedThreadId !== null) return
+      state.scopeMode = workspaceScope ? 'workspace' : 'conversation'
+      persistScopeMode(state.scopeMode)
+      if (setCanvasFocus(workspaceScope ? null : state.activeId)) render()
     }
     if (button.dataset.action === 'dismiss-error') { state.error = ''; render() }
   } catch (error) { setError(error) }
@@ -3805,8 +3825,13 @@ window.addEventListener('message', event => {
         state.inspectorOpening = false
       }
       if (state.focusedThreadId !== null) {
+        // Staying inside the focused tree keeps its scope; leaving it follows
+        // the Conversation (a fork card click stays inside the root tree).
         const scope = conversationThreadScope(visibleThreads(state.workspace?.threads ?? []), state.focusedThreadId)
         if (!preserveCanvasCamera && state.draft === null && !scope.has(thread.id)) setCanvasFocus(thread.id)
+      } else if (state.scopeMode === 'conversation') {
+        // First navigation with the default scope: pin the map to it.
+        setCanvasFocus(thread.id)
       } else if (state.workspace !== null) revealConversationThread(conversationCards(state.workspace.threads), thread.id)
     }
     if (previousId !== data.session?.id) {

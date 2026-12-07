@@ -127,3 +127,23 @@ test('serpentine zoom fills the pane width instead of leaving it half empty', ()
       `pane ${width}px: ${painted}px painted for ${available}px available`)
   }
 })
+
+test('the map scope preference defaults to the current conversation and persists', () => {
+  const store = new Map()
+  const context = vm.createContext({
+    localStorage: {
+      getItem: key => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => { store.set(key, value) },
+    },
+  })
+  const start = source.indexOf('const SCOPE_MODE_KEY')
+  const end = source.indexOf('const readLayoutMode', start)
+  assert.ok(start >= 0 && end > start, 'missing scope-mode source')
+  vm.runInContext(`${source.slice(start, end)}\nglobalThis.__scope = { readScopeMode, persistScopeMode }`, context)
+  assert.equal(context.__scope.readScopeMode(), 'conversation')
+  context.__scope.persistScopeMode('workspace')
+  assert.equal(store.get('dsh-synapse:scope-mode:v1'), 'workspace')
+  assert.equal(context.__scope.readScopeMode(), 'workspace')
+  store.set('dsh-synapse:scope-mode:v1', 'nonsense')
+  assert.equal(context.__scope.readScopeMode(), 'conversation')
+})
