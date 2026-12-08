@@ -1,112 +1,93 @@
-<h1 align="center">dsh-synapse</h1>
+# dsh-synapse
 
-<p align="center">
-  <strong>把 AI 对话，展开成一张思考地图。</strong><br>
-  DeepSeek Harness 的可视化对话工作台 · 会话、追问与分支，一眼看清
-</p>
+[English](README.md) · [中文](README.zh-CN.md)
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/dsh-synapse"><img src="https://img.shields.io/npm/v/dsh-synapse?style=flat-square&logo=npm&logoColor=white&label=npm&color=cb3837" alt="npm 最新发布版本"></a>
-  <a href="https://www.npmjs.com/package/dsh-synapse"><img src="https://img.shields.io/npm/dm/dsh-synapse?style=flat-square&logo=npm&logoColor=white&label=downloads%2Fmonth&color=ea580c" alt="npm 最近一个月下载量"></a>
-  <a href="https://www.npmjs.com/package/dsh-synapse"><img src="https://img.shields.io/npm/dt/dsh-synapse?style=flat-square&label=downloads%20total&color=2563eb" alt="npm 累计下载量"></a>
-</p>
+> A conversation map for DeepSeek Harness — every follow-up and branch on one canvas.
 
-<p align="center">
-  <a href="https://github.com/liangmianya/dsh-synapse/stargazers"><img src="https://img.shields.io/github/stars/liangmianya/dsh-synapse?style=flat-square&logo=github&logoColor=white&label=stars&color=f59e0b" alt="GitHub Stars"></a>
-  <a href="https://github.com/liangmianya/dsh-synapse/forks"><img src="https://img.shields.io/github/forks/liangmianya/dsh-synapse?style=flat-square&logo=github&logoColor=white&label=forks&color=8b5cf6" alt="GitHub Forks"></a>
-  <a href="https://github.com/liangmianya/dsh-synapse/graphs/contributors"><img src="https://img.shields.io/github/contributors/liangmianya/dsh-synapse?style=flat-square&label=contributors&color=0f766e" alt="GitHub 贡献者数量"></a>
-  <a href="https://github.com/liangmianya/dsh-synapse/commits/main"><img src="https://img.shields.io/github/last-commit/liangmianya/dsh-synapse/main?style=flat-square&label=last%20commit&color=0891b2" alt="main 分支最近更新时间"></a>
-</p>
+`dsh-synapse` turns a DSH session into a map you can pan, zoom, drag and fold. Each real question becomes a card, each fork becomes a branch, and the longest chain is pinned to the center axis so a long thread never turns into a pile.
 
-<p align="center">
-  <a href="https://github.com/liangmianya/dsh-synapse/actions/workflows/main-tests.yml"><img src="https://github.com/liangmianya/dsh-synapse/actions/workflows/main-tests.yml/badge.svg?branch=main&style=flat-square" alt="main 分支测试状态"></a>
-  <a href="package.json"><img src="https://img.shields.io/node/v/dsh-synapse?style=flat-square&logo=node.js&logoColor=white&label=Node.js" alt="Node.js 最低版本要求"></a>
-  <a href="#快速安装"><img src="https://img.shields.io/badge/DSH-%3E%3D%200.1.7--rc.2-0f766e?style=flat-square" alt="DeepSeek Harness >= 0.1.7-rc.2"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/liangmianya/dsh-synapse?style=flat-square&label=license&color=10b981" alt="MIT 开源许可证"></a>
-</p>
+The map opens as a tab in the DSH right sidebar: the native conversation stays on the left, fully working, and clicking a card jumps the conversation to that turn. DSH session logs remain the only source of truth — Synapse stores layout and short previews, never a copy of your conversations.
 
-<p align="center">
-  <a href="https://www.dshplugin.store/category/web-ui"><img src="https://img.shields.io/badge/DSH%20Plugins-listed-2563eb?style=flat-square" alt="已收录于 DSH Plugins 的 Web UI 分类"></a>
-  <a href="https://deepseekserver.com/zh/resources/dsh-synapse/"><img src="https://img.shields.io/badge/Awesome%20DeepSeek%20Harness-listed-8b5cf6?style=flat-square&logo=awesomelists&logoColor=white" alt="已收录于 Awesome DeepSeek Harness"></a>
-</p>
+![The session map docked in the DSH right sidebar](docs/images/map.png)
 
-<p align="center">
-  <a href="#快速安装">快速安装</a> ·
-  <a href="#功能亮点">功能亮点</a> ·
-  <a href="docs/zh-CN/README.md">中文指南</a> ·
-  <a href="docs/en/README.md">English guide</a> ·
-  <a href="https://github.com/liangmianya/dsh-synapse/issues">反馈与建议</a>
-</p>
+*The main line holds the center axis; side branches alternate left and right, with a minimap for the whole graph.*
 
-一次研究、几条方案、反复追问——对话越深入，越需要看清每一步从哪里来、又走向哪里。
+## Features
 
-Synapse 把同一工作区中的会话、追问和分支组织成一张可浏览、可拖拽、可缩放的地图。你可以沿着卡片回顾思路，在任意历史回答上开出分支，再回到 DSH 原生对话继续。
+- **A map that reads like a thread.** The longest root-to-leaf chain becomes the trunk and is pinned to the center axis; branches fan out alternately to the right and left (`+1`, `-1`, `+2`, …), and the canvas keeps symmetric margins so the trunk really sits in the middle. Inside a branch, the first child continues that branch's column, so a detour stays readable instead of scattering.
+- **Scoped on purpose.** The toolbar's scope control decides how much of the session tree the canvas draws; switching scope keeps the camera, zoom and card positions.
+- **Three arrangements.** Vertical (default: turns go down, branches side by side), horizontal (turns go right, branches stacked) and serpentine (cards wrap at the pane width and scale to fill it, so a long conversation stops extending to the right forever). Switching re-lays out the canvas and clears manually dragged positions.
+- **Minimap with a viewport indicator.** A small overview shows the whole graph and where you are in it, follows the camera, and can be dragged to move around. Its visibility toggles between 小地图 and 收起, and the state is remembered in this browser.
+- **Fold a subtree.** The **−** control hides a card's descendants, including children already folded; **+** brings them back with their own fold state and manually dragged positions intact.
+- **Click through to the conversation.** A card click activates its session in the native pane and scrolls to that turn. A turn outside the loaded window is paged back before scrolling; if it cannot be reached, you get a message instead of silence.
+- **List or map.** One toolbar button flips to a flat, indentation-based branch list with each card's status and answer preview — useful when a session is wide and a list is simply faster to scan.
+- **Canvas that behaves.** Drag cards, pan with Space + drag or the middle button, zoom with Ctrl/⌘ + wheel (20 %–400 %). Card text keeps native scrolling and text selection; a drag only starts after the pointer moves five pixels.
+- **Docked, not an overlay.** The right column pushes the conversation aside instead of covering it; resize it from the panel edge. The canvas follows DSH's light/dark theme and reduces motion when the system asks for it.
+- **Status at a glance.** Cards carry their own status — answered, generating, waiting for input, failed, canceled or unanswered — and the active path is marked as the current branch.
 
-![Synapse 会话地图：右侧栏里的链条与分支](docs/images/synapse-map.jpg)
+## Install
 
-<p align="center"><sub>地图停在 DSH 右侧栏：左边继续原生对话，右边看链条与分支。</sub></p>
+Requirements: Node.js `22.19.0` or newer, and DeepSeek Harness. The plugin declares no `engines.dsh` range because it calls Host and Client APIs directly (this checkout is developed against DSH `0.2.2-rc.5`); a DSH upgrade that changes those APIs needs a matching plugin update.
 
-## 功能亮点
+The built frame and client bundle are committed, so a checkout runs as-is. Install it as a local link:
 
-| 能力 | 你可以怎样用 |
+```sh
+git clone https://github.com/wayblink/dsh-synapse.git
+cd dsh-synapse
+dsh plugin --profile desktop add link:$PWD
+```
+
+Pick the profile you actually run: `desktop` for the desktop app, `web` for `dsh web`. The app's plugin page works too — point **Add plugin** at this directory. Restart DSH afterwards; for `dsh web`, restart the process and refresh the page. A wrong profile does not error — the map icon simply never appears, so if nothing shows up, check the profile first.
+
+This repository is the `wayblink` fork of [liangmianya/dsh-synapse](https://github.com/liangmianya/dsh-synapse), where development continues (current version 0.6.0). `origin` points at this fork; the original repository is kept as the `upstream` remote.
+
+## Usage
+
+Open the map from the map icon in the conversation header, or from the **会话地图** card in the right-sidebar guide. The column pushes in; the native conversation stays on the left.
+
+- **Scope.** The toolbar's scope control changes how much of the tree is drawn; the camera and card positions stay put.
+- **Layout.** The layout icons switch between vertical, horizontal and serpentine. **···** holds fit-to-canvas, automatic layout and shortcut help.
+- **View.** **列表** flips to the flat branch list; **地图** flips back.
+- **Locate.** Click a card to jump the native conversation to that turn. **定位** centers the last selected card.
+- **Fold.** **−** collapses a subtree, **+** expands it, and both keep the other side's state.
+- **Navigate.** Wheel pans; Shift + wheel pans horizontally; Ctrl/⌘ + wheel zooms at the pointer. Drag a card by its title or handle; Space + left drag or middle drag pans the canvas.
+- **Resize.** Drag the column edge to change the map's width; the canvas reflows without losing the camera.
+
+| Shortcut | Action |
 |---|---|
-| 🗺️ 对话地图 | 把连续追问、分支和不同会话放到同一张画布上，顺着连线回顾思路。 |
-| 🎯 聚焦与折叠 | 专注选中会话及其派生分支，收起暂时不看的内容；切换范围时保持镜头、缩放和卡片位置。 |
-| 🌿 原生分支 | 从历史回答尝试另一条路线，卡片按 DSH 原生 fork 关系连接。 |
-| 💬 快捷追问 | 选中回答中的文字直接带入新追问，常用补充词也可以自己编辑。 |
-| 🔄 双向同步 | 在地图或 DSH 原生对话中切换会话，当前上下文保持一致。 |
-| 🧰 折叠工具过程 | 工具调用与结果收进对应回答；卡片保留「工具 N」入口，需要时再查看。 |
-| 📍 对话内定位 | 点地图卡片，左侧原生对话自动切到对应会话并滚到那一轮，不再另开阅读面板。 |
-| 🧭 三种排布 | 纵排（默认）、横排、蛇形三种画布排布；蛇形按栏宽折返并缩放填满宽度，长对话不再向右无限延伸。 |
-| 🎯 默认只看当前会话 | 打开地图默认只显示当前会话及其派生分支；需要全局视角时点「全工作区」，选择按浏览器记住。 |
-| ✋ 自由布局 | 拖拽卡片、平移和缩放画布；面板可以折叠、拉宽，也能一键全屏。 |
-| 🗂️ 一致归档 | 地图与 DSH 侧栏共用同一份归档集合。 |
+| `Space` + drag, middle drag, empty-space drag | Pan the canvas |
+| Wheel / `Shift` + wheel | Pan vertically / horizontally |
+| `Ctrl` / `⌘` + wheel | Zoom at the pointer |
+| Drag a card title | Move the card |
+| `+` / `−` / `0` | Zoom in / out / reset to 100 % |
+| `Shift` + `1` / `Shift` + `2` | Fit current scope / fit selected card |
+| `F` | Center the selected card or the current turn |
+| `Esc` | Cancel a gesture or camera animation, close menus and dialogs |
+| `?` | Shortcut help |
 
-**适合这些时刻**
+Map shortcuts only apply while the map has focus and no input or dialog is open. The map owns no session data and never sends a message.
 
-- **对比方案**：从同一个问题开出不同分支，保留各自的探索路径。
-- **回顾研究**：沿着会话链条找到关键回答，聚焦当前主题、折叠无关内容。
-- **继续追问**：点开一轮回答、带上选中的文字，在原有会话里继续推进。
+## Configuration
 
-DSH 原生会话始终是唯一事实来源。Synapse 保存地图布局和短预览，完整正文按需读取；拖动卡片不会改变会话上下文。更多说明见[架构与边界](docs/architecture.md)。
+The plugin is inserted through the profile's `cordis.patch.yml`. Override its row (`id: synapse`) in your own patch; a DSH patch replaces the row's complete `config`, so restate every value that must stay active.
 
-## 快速安装
-
-需要 DeepSeek Harness `>= 0.1.7-rc.2`（本插件依赖该版本的 Host 会话与 Client 服务接口）和 Node.js `>= 22.19.0`。
-
-支持桌面 App 与浏览器两种使用方式；更早版本的 DeepSeek Harness 请先升级。
-
-**先确认插件要装进哪一套 profile**。DSH 按 profile 分套安装插件，桌面 App 和命令行各用一套，互不影响：
-
-| 你平时怎么用 DSH | 要装的 profile | 安装命令 |
+| Key | Default | Description |
 |---|---|---|
-| 桌面 App（DeepSeek Harness 客户端） | `desktop` | `dsh plugin --profile desktop add dsh-synapse` |
-| 命令行 `dsh web` / 浏览器访问（如果你也维护了这套） | `web` | `dsh plugin --profile web add dsh-synapse` |
+| `dataFile` | `$DSH_HOME/synapse/workspaces.json` | Canvas metadata persistence file |
+| `autoProjection` | `true` | Project committed DSH session events into cards automatically |
+| `projectionWorkspaceTitle` | `DSH 任务` | Title of the automatically projected workspace |
+| `trustedHosts` | `[]` | Extra host or `host:port` values accepted by the Host check; `localhost` and `127.0.0.1` are always accepted |
 
-- 从 App 内的插件页面安装时，App 会自动装进它自己用的那套，不用管 profile。
-- **自检口诀：装完会话头部右侧没有地图图标、右侧栏指南里也没有「会话地图」，就是装到另一套去了**，把 `--profile` 换成另一套的名字再装一次即可。
-- 桌面 App 装完需要**重启 App**（Host 侧插件在启动时加载）；命令行装的，重启 `dsh web` 并刷新页面。
-
-`dsh` 是 DSH 运行时自带的 launcher，位于 App 安装目录的 `resources\runtime\cli\bin\dsh.cmd`。macOS 下是 `DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`，命令相同，不需要 `.cmd`。先确认它能调用：
-
-```powershell
-dsh --version
+```yaml
+- id: synapse
+  config:
+    dataFile: !!js dshHomePath('synapse/my-workspaces.json')
+    autoProjection: true
+    projectionWorkspaceTitle: My tasks
+    trustedHosts: ['example.com']
 ```
 
-```powershell
-# 装进桌面 App 那套 profile
-dsh plugin --profile desktop add dsh-synapse
-
-# 需要命令行形态时（装完重启 dsh web 并刷新页面）
-dsh plugin --profile web add dsh-synapse
-dsh web
-```
-
-启动后点会话头部的地图图标（或右侧栏指南里的「会话地图」卡片），地图就在右列打开。Synapse 复用现有的 DSH Web Server，不会启动第二个应用或代理系统。
-
-## 反向代理与子路径部署
-
-支持部署在根目录或 `/dsh/` 等子路径下。入口、静态资源和 API 会保留 DSH 页面所在的对外目录；代理需剥掉子路径前缀，并将请求转发到 DSH 的根路由。例如：
+Add the public hostname to `trustedHosts` when DSH is exposed on a LAN or behind a reverse proxy. Sub-path deployments work too: start DSH with the prefix in `--public-url`, and let the proxy strip it.
 
 ```nginx
 location /dsh/ {
@@ -114,205 +95,37 @@ location /dsh/ {
 }
 ```
 
-`proxy_pass` 的尾斜杠用于剥掉 `/dsh/` 前缀。启动时使用 `dsh web --public-url https://example.com/dsh/`，浏览器也从这个带尾斜杠的地址进入。Synapse 配置中的 `trustedHosts` 需包含对外主机名（例如 `example.com`）。无需额外添加站点根目录的 `/synapse` 跳转规则；更新插件后重启 DSH。
+Open the public URL with its trailing slash (`dsh web --public-url https://example.com/dsh/`); the trailing slash in `proxy_pass` is what removes `/dsh/` before forwarding.
 
-## 聚焦会话与折叠
+## How it works
 
-地图默认只显示**当前会话及其派生分支**。顶部工具栏的**显示范围**菜单可以在「当前会话」和「整个工作区」之间切换，选择按浏览器记住；需要全局视角时再选「整个工作区」。点击地图中的卡片会同步 DSH 当前会话并在左侧定位到那一轮，保留当前聚焦范围。
+**Projection.** With `autoProjection` on, committed DSH session events are grouped by working directory and projected into a session map. One card is one real question and the answer that follows it; the runtime-context snapshot and skill-catalogue messages the harness writes itself are skipped, so they neither take a card nor steal the answer. Forked sessions attach at the durable DSH fork boundary, and cards keep a 280-character preview while the body stays in the DSH log.
 
-切换显示范围只改变卡片和连线的显隐，保持当前镜头、缩放和卡片坐标；需要居中时可以单独点击**定位**。
+**Layout.** The trunk is computed as the deepest card's chain back to its root (ties keep the earlier card in snapshot order, so the axis is stable across reloads). The trunk holds lane 0, side branches take alternating lanes, and the drawing area is padded symmetrically so the main line lands in the middle of the painted graph. Manual drags are stored as visual metadata only; they never affect lineage.
 
-点击卡片右侧的 **−**，隐藏它的全部子卡片及后代，当前卡片保留；已折叠的子卡片也会一起隐藏。点击 **+** 再展开，子卡片原有的折叠状态和手动位置保留。
+**Storage.** `$DSH_HOME/synapse/workspaces.json` holds the per-session view — scope, layout, camera, card positions and fold state — plus branch anchors and previews. Delete it and you lose the arrangement, not the conversations; uninstall the plugin and the file stays, so reinstalling restores the canvas. Writes are guarded by a cross-process lock.
 
-## 操作与快捷键
+**Host integration.** The sidebar tab body is an iframe of the plugin's own `/synapse/?embed=1` page, not of the DSH app, so it needs no second session controller or auth state. Theme and dark mode arrive over a `postMessage` bridge, a card click posts `synapse:locate`, and the bridge opens the session and scrolls the matching anchor into view. Because the dock stores its layout per session, a cross-session jump reopens the tab on the arrived session.
 
-嵌入右侧栏时，所有控件收在顶部一条工具栏中，并按用途分成三区：左侧是**新会话**；中间是当前会话标题和**显示范围**菜单；右侧是**排布图标、定位与缩放、选择/平移、更多**。设置已收进 **··· → 地图设置**，更多菜单还提供适配画布、自动整理和快捷键帮助。窄栏会自动隐藏次要控件，不换行、不重叠。
+**What it does not touch.** Synapse adds no system prompt, no tool schema, no provider routing and no request-context content, so an already-reusable KV prefix stays reusable. It does not start a second web server or a second agent runtime.
 
-默认滚轮纵向平移，Shift + 滚轮横向平移；Ctrl（Mac 用 ⌘）+ 滚轮以鼠标位置缩放，触控板双指平移、捏合缩放。卡片正文保持原生滚动并限制滚动传递。在设置中可改回直接滚轮缩放。
+## Limitations
 
-单击卡片会在左侧原生对话里定位到对应轮次；顶部「定位」会回到最后一次选中的卡片（即使之后清空选中或右侧栏重载也会记住）。拖动标题或原有手柄移动卡片；正文拖选文字、双击选词。移动超过 5 个屏幕像素才开始拖拽，点击空白取消选择。按住 Space + 左键，或拖动中键，可平移画布；空白处仍可直接左键拖动。
+- **API coupling.** Both halves call DSH Host and Client APIs directly. `snapshotEvents()` is already marked deprecated upstream, and the client must own a `SessionReference` before sending; a DSH release can require a plugin release.
+- **One instance per profile.** Two DSH web processes sharing one profile write the same `workspaces.json`. A lock and external-change warnings exist, but last-writer-wins replacement is still possible.
+- **Wrong profile is silent.** Installing into a profile the app does not use produces no error; the map entry simply never appears.
+- **Legacy pairing.** During v3 migration, old tool records pair calls and results by order; live events pair by `callId`.
 
-| 快捷键 | 操作 |
-|---|---|
-| + / − / 0 | 中心缩放 / 恢复 100% |
-| Shift + 1 / Shift + 2 | 适配当前显示范围 / 适配选中卡片 |
-| F | 居中选中卡片或当前会话末轮，保持缩放 |
-| ? | 操作与快捷键帮助 |
-| Esc | 依次取消手势或未完成的镜头动画、关闭菜单或弹窗、输入框失焦、关闭阅读面板 |
-| Ctrl / ⌘ + Enter | 发送消息，默认 Enter 换行 |
+## Development
 
-地图快捷键仅在画布或画布工具栏获得焦点、没有输入框或弹窗占用时生效。发送方式可在设置中切换为 Enter 发送、Shift + Enter 换行；组合输入期间不会触发发送。Esc 保留未发送文字；收起右侧栏即可回到纯对话。失焦、隐藏和取消手势会清理监听与捕获。Esc 或窗口隐藏会恢复卡片原位；快速拖拽结束时的 pointercancel / 窗口失焦按当前位置落定，避免回弹。
-
-## 最近更新
-
-**0.6.0 · 2026-12-07**
-
-- 地图从全屏覆盖层改为 DSH 右侧栏里的标签页：左侧保持原生对话，右列可以推挤展开、拖动拉宽、折叠或全屏。
-- 点卡片直接在左侧原生对话里定位到对应轮次；目标轮次不在已加载窗口时，先翻页再定位，找不到时给出提示。
-- 移除卡片右侧的详情面板和悬浮的「对话 / 会话地图」开关；入口改为会话头部的地图按钮与右侧栏指南卡片。
-- 嵌入右侧栏时不再显示地图自带的会话侧栏（与宿主侧栏、面板折叠按钮重复）；所有画布控件收进顶部一行，并按操作 / 上下文 / 视图分区。设置收进「更多」，窄栏下自动省略次要项而不再占满四个角。
-- 地图默认只显示当前会话及其派生分支（「全工作区」可切换回全局视角，选择按浏览器记住），会话多时不再铺满整张画布。
-- 新增纵排 / 横排 / 蛇形三种画布排布，默认纵排；蛇形按当前栏宽折返排列、并自动缩放填满栏宽，拖动右侧栏宽度时会重排并保持阅读位置；选择按浏览器记住，切换排布会清掉手动拖拽的位置。
-
-**0.5.13 · 2026-11-30**
-
-- 首次打开地图时显示支持提示，可前往 GitHub 点 Star，也可直接体验；关闭后的选择保存在本机。
-- 弹窗采用简洁布局，加入轻量入场、连线绘制与星星浮动效果，适配各主题、窄屏和减少动态效果设置。
-
-版本与构建标识为 `0.5.13 · release-0.5.13`。安装或升级后请重启 DSH。
-
-<details>
-<summary><strong>查看 0.5.12 及历史版本更新</strong></summary>
-
-**0.5.12 · 2026-11-30**
-
-- 修复会话较多时同步请求超限的问题（[#65](https://github.com/liangmianya/dsh-synapse/issues/65)）：只上传变化的会话信息，按实际 UTF-8 字节数分批、串行发送。
-- 同步失败保留待处理的改名和删除记录，并退避重试；等待响应正文读取完成后再确认同步进度，避免重复发送和遗漏删除。
-- 同步与批量查询使用独立的请求体上限；普通超限请求读取完再返回错误，超大或停滞上传明确关闭连接。
-- 关闭地图时释放插件持有的会话引用与实时订阅；地图打开时保持运行会话的引用稳定，避免反复获取和释放。
-- 更新 README 展示、动态徽章与社区收录入口。补充大量中文会话、失败恢复、连接复用和子路径部署的回归检查。
-
-**0.5.11 · 2026-11-24**
-
-**macOS 窗口与顶栏**
-
-- 「全工作区 / 聚焦会话 / …」移到画布右上角；打开右侧详情面板时自动左移让位，不再挤在宿主标题栏的拖拽/点击带里。
-- 侧边栏收起/展开改用宿主自己的开关；宿主开关被全屏覆盖时，插件在侧栏品牌行提供代理按钮，并调用宿主 layout 服务，状态只有宿主一份。
-- 窗口模式不再修改宿主 header 的拖拽区域，0–76px 拖拽保持原样；只有全屏 overlay 覆盖宿主 header 时才保留 0–76px 的 no-drag 洞。
-- 快速拖拽结束、pointercancel、lostpointercapture 或窗口失焦时按当前位置落定，不再弹回起点；Esc 或窗口隐藏仍恢复原位置。
-
-**历史跳转**
-
-- 修复「在 DSH 中打开 / 定位」在非运行会话或目标轮次未加载时访问 `record.chat` / `record.session` 抛异常的问题。
-- 现在会先刷新 chat target，再通过 `binding.session.loadThrough` 翻页并重试；新增目标轮次未加载、chat 未就绪的测试。
-
-**文件锁**
-
-- 跨进程锁改为 PID + token；拿不到锁的实例不再写入，也不再删除别人的锁。
-- 保存失败保留 dirty 并在 2 秒后重试；新增双写入者和 stale lock 测试。
-
-Node.js `>= 22.19.0`、DeepSeek Harness `>= 0.1.7-rc.2` 的要求不变。安装或升级后需重启 DSH。
-
-**0.5.10 · 2026-11-23**
-
-- 去掉画布获得焦点时的整圈描边。
-- 右侧阅读面板延伸到画布底部；打开时定位与缩放工具组向左让位，关闭后回到右下角。
-- 按画布实际宽度适配窄屏阅读面板，避免工具组互相重叠，同时保持画布尺寸、镜头和卡片位置。
-- 「关于」中的版本与构建标识为 `0.5.10 · release-0.5.10`。安装或升级后需重启 DSH。
-
-**0.5.9 · 2026-11-23**
-
-**工具栏布局**
-
-- 显示范围、画布工具和镜头操作分别放在顶部、左下角和右下角，减少顶部按钮数量。
-- 整理与帮助收进更多菜单；缩放百分比收纳复位和适配操作，保留现有快捷键。
-- 工具组共用边框、尺寸与主题强调色；菜单避开屏幕边缘，切换范围、失焦或隐藏地图时关闭并清理监听。
-
-**操作与快捷键**
-
-- 新增平移 / 选择工具、滚轮操作和发送快捷键设置、适配视图与快捷键帮助。
-- 统一画布和卡片手势，过滤鼠标按钮和重复按键；保留正文文字选择，取消拖拽不保存位置。
-- 适配按当前范围全部卡片计算，不受屏幕内挂载数量限制。宿主和地图中的 Esc 共用关闭顺序。
-
-**设置**
-
-- 侧边栏右下角新增设置入口，收起侧边栏后仍可通过齿轮打开；设置即时生效并保存在本机。
-- 支持画布滚轮缩放速度（慢 / 标准 / 快）、阅读字号（标准 / 大，包含详情和右侧阅读面板的代码与表格）、主题（跟随 DSH / 浅色 / 深色 / 浅绿 / 浅粉 / 浅蓝）；三款浅色皮肤统一画布、侧栏、阅读面板、卡片、菜单和强调色。
-- 可直接管理现有快捷追问词；恢复默认设置只重置上述偏好与快捷词，保留会话、卡片位置、折叠状态和编辑中的内容。
-- 工作区与设置共用统一下拉菜单，支持浅色 / 深色、柔和选中反馈、键盘方向键与 Escape 关闭；选择后不再显示醒目的蓝色外框。
-- 「关于」显示后端实际加载的包版本和构建标识，本版为 `0.5.9 · release-0.5.9`。安装或升级后需重启 DSH。
-
-**历史卡片来源核对**
-
-- 修复已标记完成的会话仍残留时间、模型切换或审批策略提示卡片的问题：启动时检测来源缺失且未核实的历史消息，再按原始 DSH 日志核对。
-- 保留真实对话、消息 ID、卡片位置、分支关系和本地笔记；合法的无来源导入消息在核实后记录验证状态，避免重复扫描。日志缺失或不完整时保留待核实记录。
-- 历史核对采用分块解压，支持分支日志中较大的继承历史帧，并继续限制总解压量和单行大小；首次安装、历史重放和后续同步均按消息来源区分真实提问与系统注入。
-
-**画布缩放与原生光标**
-
-- 滚轮按实际滚动量和输入单位计算缩放，逐帧平滑更新，并保持鼠标指向的位置稳定；缩放范围保持 20%–400%，支持系统减少动态效果设置。
-- 拖拽、切换工作区、定位和隐藏地图会停止待完成的缩放；卡片正文继续使用浏览器原生滚动。
-- 移除画布自定义手形光标，恢复原生光标；保留按钮、文字区域和拖拽手柄的原生交互提示。
-
-**0.5.8 · 2026-11-22**
-
-- 新增「全工作区 / 聚焦会话」显示范围切换，支持选中会话及其递归派生分支，改善会话过多时的阅读体验（[#36](https://github.com/liangmianya/dsh-synapse/issues/36)）。
-- 切换显示范围只改变卡片和连线的显隐，保持当前视角与缩放；退出聚焦时不跳回此前的镜头。
-- 修复嵌套折叠：父卡片收起时，已经折叠的子卡片及其后代也会隐藏，展开后保留子卡片自己的折叠状态。
-- 补充聚焦范围、分支选择、嵌套折叠、镜头保持和工作区切换的行为测试，替换依赖代码写法的定位断言。
-
-- 大地图按当前视野分区域加载卡片，移出视野后释放内容；缩小到概览时使用短预览，减少长会话的渲染和内存开销。
-- 正文与 Markdown 缓存按容量限制回收，正文请求限制并发、分批加载；切换视图或隐藏地图时取消不再需要的加载，避免持续积累历史内容。
-- 完整对话详情按每页 40 条消息浏览，默认打开最新一页；从历史卡片进入时定位到对应页面。工具过程默认折叠，展开后按需查看。
-- 修正真实对话的轮次识别：一张卡片对应用户的一次真实提问及其回复，系统注入和工具步骤不会增加轮次。缺少来源字段的历史及导入消息继续兼容。
-- 支持 `/dsh/` 等反向代理子路径，入口、静态资源和 API 保留对外路径前缀，配置方式见上方部署说明。
-- 对话详情页统一消息、标题和操作区样式；卡片更新保留节点、输入和选中文字，流式回复合并更新，拖拽期间暂停刷新卡片。
-- 清理固定样式、图标路径和旧渲染调用位置的测试断言，保留实际交互、分支、正文加载和内存限制检查；修复测试环境缺失的缓存模块与浏览器依赖。
-- 移除临时侧栏调试面板、日志采集请求和相关埋点。
-
-升级后重启 DSH，会按原始会话日志的事件编号修复旧地图索引，并在首次修复前保留 `workspaces.json.projection-v2-backup`。真实消息标识、线程关系、颜色和手动位置保留；日志缺失、损坏或超出读取上限时保留旧记录，之后可在日志恢复后重启重试。
-
-**0.5.7**
-
-- 更新安装指南，使用 DSH 运行时自带的 `dsh plugin` 命令，并说明桌面 App 与命令行 profile 的区别。
-
-**0.5.6**
-
-- 顶部开关可拖动、记忆位置（按浏览器）、双击复位、方向键微调，并保证不会被拖到屏幕外。
-- 交互与渲染一致性修正：切会话会把该会话带入视野；折叠卡片不再移动画布；正文里有选区时侧栏与详情仍能更新；卡片右侧折叠 / 分支按钮不再被相邻卡片遮住。
-- 工作区加载竞态修正：切换工作区不再被后台轮询顶掉；画布只在数据真变化时重建（此前每秒重建数次）。
-- `workspaces.json` 读不出来时改为**明确报错并保持只读**，不再用旧备份覆盖原文件。
-
-历史版本见[提交记录](https://github.com/liangmianya/dsh-synapse/commits/main)。
-
-</details>
-
-## 从右侧栏打开
-
-地图不再是一个全屏覆盖层，而是 DSH 右侧栏里的一个标签页：点会话头部右侧的地图图标，或从右侧栏指南（**+** 按钮）里选「会话地图」。右列以推挤方式展开，左边仍是完全原生的对话；拖动右列边缘可调宽度，面板控制里还能切换全屏。
-
-点地图里的任意卡片，左侧对话会切到对应会话并滚动到那一轮；目标轮次不在已加载窗口时，会先翻页再定位，找不到时给出提示。嵌入时地图不再自带会话侧栏：顶部工具栏左侧是「新会话」，设置收进右侧「更多」，工作区和会话列表直接用宿主侧栏。
-
-![DSH 原生对话与会话地图入口](docs/images/native-webui.jpg)
-
-## 文档
-
-| 文档 | 内容 |
-|---|---|
-| [中文指南](docs/zh-CN/README.md) | 安装、启动、配置、使用、卸载和限制。 |
-| [English guide](docs/en/README.md) | Installation, configuration, usage, cleanup, and limitations. |
-| [开发与发布](docs/development.md) | 本地验证、GitHub Actions、版本标签和 npm 发布。 |
-| [架构与边界](docs/architecture.md) | 会话归属、投影、数据存储和模型影响。 |
-
-## 与 DSH 的边界
-
-- DSH session log 保存真实会话内容；Synapse 只投影已提交的事件。
-- Synapse 只保存画布布局和每轮对话的短预览，消息正文始终从 DSH 会话记录按需读取；`$DSH_HOME/synapse/` 删除后不会丢会话，只会丢布局。
-- 插件不修改 prompt、模型请求、工具 schema、provider 路由或可复用 KV-cache 前缀。
-- 地图是右侧栏标签页里的 iframe 页面，深浅色与主题通过 postMessage 跟随宿主；它不接管 DSH 的对话渲染，定位只滚动到宿主已经渲染的轮次锚点。
-- 右侧栏的标签页布局按会话保存：地图只在你显式打开时出现（对话头部图标、右侧栏指南入口）；原生切换或新开会话不会自动展开它，从地图点进另一个会话时插件会在新会话里重新打开标签页。
-- 内置 patch 由 profile 的 bundle 列表引入，桌面 App（`desktop`）与命令行（`web`）都适用。
-
-## 开发
-
-```powershell
+```sh
 corepack pnpm install --frozen-lockfile
-corepack pnpm run build
-corepack pnpm test
+corepack pnpm run build     # node --check on the sources + build the frame
+corepack pnpm test          # node --test test/*.test.js
 ```
 
-测试保存在源码的 `test/` 目录中，供开发和 GitHub CI 验证；该目录不包含在 npm 插件发布包中，日常运行插件不会执行测试。测试关注实际行为和资源边界，避免固定内部实现方式而限制后续优化。
+The `test/` directory is for development and CI and is not listed in `package.json` `files`, so an installed plugin does not ship it. Tests target behavior and resource limits — camera and load, projection, store locking, sub-path deployment, body budgets — rather than fixed internal shapes.
 
-完整的贡献、CI/CD 和发布流程见[开发与发布指南](docs/development.md)。
-
-## 支持与贡献
-
-如果 Synapse 帮你理清了思路，欢迎给项目一个 [Star](https://github.com/liangmianya/dsh-synapse/stargazers)，也欢迎把它分享给需要回顾对话、探索分支的朋友。
-
-- **反馈问题或提出建议**：[提交 Issue](https://github.com/liangmianya/dsh-synapse/issues)，附上插件与 DSH 版本、使用方式、复现步骤和相关截图。
-- **参与改进**：欢迎提交文档、交互或功能改进，流程见[开发与发布指南](docs/development.md)。
-- **社区收录**：[DSH Plugins · Web UI](https://www.dshplugin.store/category/web-ui) · [Awesome DeepSeek Harness](https://deepseekserver.com/zh/resources/dsh-synapse/)。
-
-## 许可证
+## License
 
 [MIT](LICENSE)
