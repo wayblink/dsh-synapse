@@ -11,6 +11,7 @@ import {
   hostMinimapGeometry,
   hostMinimapWorldPoint,
   hostScopedCards,
+  hostViewportShowsCard,
   layoutHostCards,
   normalizeSnapshot,
   normalizeViewState,
@@ -150,45 +151,198 @@ test('standard and side cards use their own fixed dimensions in every layout', (
   }
 })
 
-test('the longest root-to-leaf chain becomes the trunk and branches fan out on both sides', () => {
-  // deep1 is declared after two earlier branches: the trunk must still run
-  // through it, and neither branch may inherit the main line's lane.
+/**
+ * Crossings in a layered tree drawing.
+ *
+ * Every edge spans exactly one level, so two edges in the same level band can
+ * only cross by swapping their left-to-right order between the parent row and
+ * the child row. The helper reports the pairs that do, which is the defect the
+ * old lane scheme produced (a branch on the far right handing its second child
+ * a lane on the far left).
+ */
+function layoutCrossings(cards, mode) {
+  const byId = new Map(cards.map(card => [card.id, card]))
+  const depth = new Map()
+  const depthOf = id => {
+    if (depth.has(id)) return depth.get(id)
+    const card = byId.get(id)
+    const value = card.parentId !== null && byId.has(card.parentId) ? depthOf(card.parentId) + 1 : 0
+    depth.set(id, value)
+    return value
+  }
+  const vertical = mode !== 'horizontal'
+  const edges = cards
+    .filter(card => card.parentId !== null && byId.has(card.parentId))
+    .map(card => {
+      const parent = byId.get(card.parentId)
+      const parentCross = vertical
+        ? parent.position.x + parent.width / 2
+        : parent.position.y + parent.height / 2
+      const childCross = vertical
+        ? card.position.x + card.width / 2
+        : card.position.y + card.height / 2
+      return { from: parent.id, to: card.id, band: depthOf(parent.id), parentCross, childCross }
+    })
+  const crossings = []
+  for (let index = 0; index < edges.length; index++) {
+    for (let other = index + 1; other < edges.length; other++) {
+      const left = edges[index]
+      const right = edges[other]
+      if (left.band !== right.band) continue
+      if (Math.sign(left.parentCross - right.parentCross) === 0) continue
+      if (Math.sign(left.childCross - right.childCross) === 0) continue
+      if (Math.sign(left.parentCross - right.parentCross) !== Math.sign(left.childCross - right.childCross)) {
+        crossings.push([`${left.from}->${left.to}`, `${right.from}->${right.to}`])
+      }
+    }
+  }
+  return crossings
+}
+
+function layoutOf(cards, mode = 'vertical') {
+  const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
+  layoutHostCards(adapted, { mode, viewportWidth: 900, positions: new Map() })
+  return new Map(adapted.map(item => [item.id, item]))
+}
+
+test('a branching conversation lays out as a tree with no crossing edges', () => {
+  // Three branches off the root, each continuing and then opening a second
+  // child. The old lane scheme answered "next free lane" from one global
+  // alternating counter, so the third branch's second child landed left of the
+  // first branch: an edge across the whole map, which is the reported defect.
   const cards = [
     card('r'),
-    card('b1', { parentId: 'r' }),
-    card('b2', { parentId: 'r' }),
-    card('deep1', { parentId: 'r', kind: 'followup' }),
-    card('deep2', { parentId: 'deep1', kind: 'followup' }),
+    card('a1', { parentId: 'r' }), card('b1', { parentId: 'r' }), card('c1', { parentId: 'r' }),
+    card('a2', { parentId: 'a1' }), card('b2', { parentId: 'b1' }), card('c2', { parentId: 'c1' }),
+    card('a3', { parentId: 'a1' }), card('b3', { parentId: 'b1' }), card('c3', { parentId: 'c1' }),
   ]
-  const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
-  assert.deepEqual(hostMainTrunk(adapted), ['r', 'deep1', 'deep2'])
-  layoutHostCards(adapted, { mode: 'vertical', viewportWidth: 400, positions: new Map() })
-  const position = id => adapted.find(item => item.id === id).position
-  assert.deepEqual(position('r'), { x: 412, y: 82 })
-  assert.deepEqual(position('deep1'), { x: 412, y: 344 })
-  assert.deepEqual(position('deep2'), { x: 412, y: 606 })
-  // +1 lane on the right, -1 on the left; the trunk stays on the middle axis.
-  assert.deepEqual(position('b1'), { x: 738, y: 344 })
-  assert.deepEqual(position('b2'), { x: 86, y: 344 })
-  assert.equal(position('b1').x - position('r').x, position('r').x - position('b2').x)
+  for (const mode of ['vertical', 'horizontal']) {
+    const adapted = new HostCardAdapter(snapshot({ cards, activePath: ['r'] })).adapt()
+    layoutHostCards(adapted, { mode, viewportWidth: 900, positions: new Map() })
+    assert.deepEqual(layoutCrossings(adapted, mode), [], `${mode} 布局出现了交叉连线`)
+  }
 })
 
-test('horizontal mode keeps the trunk on the central axis and fans branches above and below', () => {
+test('a subtree owns a contiguous span and siblings stay in order', () => {
   const cards = [
     card('r'),
-    card('b1', { parentId: 'r' }),
-    card('b2', { parentId: 'r' }),
-    card('deep1', { parentId: 'r', kind: 'followup' }),
-    card('deep2', { parentId: 'deep1', kind: 'followup' }),
+    card('a1', { parentId: 'r' }), card('b1', { parentId: 'r' }), card('c1', { parentId: 'r' }),
+    card('a2', { parentId: 'a1' }), card('a3', { parentId: 'a1' }),
+    card('b2', { parentId: 'b1' }),
+    card('c2', { parentId: 'c1' }), card('c3', { parentId: 'c1' }), card('c4', { parentId: 'c1' }),
   ]
+  const byId = layoutOf(cards)
+  const descendantsOf = id => {
+    const found = []
+    const pending = [id]
+    while (pending.length > 0) {
+      const current = pending.pop()
+      for (const entry of byId.values()) {
+        if (entry.parentId === current && !found.includes(entry.id)) {
+          found.push(entry.id)
+          pending.push(entry.id)
+        }
+      }
+    }
+    return found
+  }
+  const spanOf = id => {
+    const ids = [id, ...descendantsOf(id)]
+    const left = Math.min(...ids.map(item => byId.get(item).position.x))
+    const right = Math.max(...ids.map(item => byId.get(item).position.x + byId.get(item).width))
+    return [left, right]
+  }
+  // Contiguous: no card of another branch may sit inside a subtree's span. An
+  // ancestor is expected to be there — it is centred over its children.
+  for (const entry of byId.values()) {
+    const inside = new Set([entry.id, ...descendantsOf(entry.id)])
+    for (let node = entry; node.parentId !== null; node = byId.get(node.parentId)) inside.add(node.parentId)
+    const [left, right] = spanOf(entry.id)
+    for (const other of byId.values()) {
+      if (inside.has(other.id)) continue
+      const otherLeft = other.position.x
+      const otherRight = other.position.x + other.width
+      assert.ok(
+        otherRight <= left || otherLeft >= right,
+        `${other.id} 落在 ${entry.id} 的子空间里`,
+      )
+    }
+  }
+  // Ordered: the three branches keep their declaration order, left to right.
+  const spans = ['a1', 'b1', 'c1'].map(spanOf)
+  assert.ok(spans[0][1] < spans[1][0], 'a 和 b 的子空间重叠')
+  assert.ok(spans[1][1] < spans[2][0], 'b 和 c 的子空间重叠')
+  // A single-child chain is a straight column, so the main line reads as one.
+  assert.equal(byId.get('b2').position.x, byId.get('b1').position.x)
+})
+
+test('a level lines up: every card at the same depth shares one row', () => {
+  const cards = [
+    card('r'),
+    card('a1', { parentId: 'r' }), card('b1', { parentId: 'r' }),
+    card('a2', { parentId: 'a1', variant: 'side' }), card('b2', { parentId: 'b1' }),
+    card('a3', { parentId: 'a2' }),
+  ]
+  const byId = layoutOf(cards)
+  const y = id => byId.get(id).position.y
+  assert.equal(y('r'), 82)
+  assert.equal(y('a1'), y('b1'))
+  assert.equal(y('a2'), y('b2'))
+  // The row is as tall as the tallest card in it, so a side card does not let
+  // the next level drift upward into it.
+  assert.equal(y('a3'), y('a2') + 220 + 42)
+  const xs = [...byId.values()].map(item => item.position.x)
+  const ys = [...byId.values()].map(item => item.position.y)
+  for (const cardEntry of byId.values()) {
+    for (const other of byId.values()) {
+      if (cardEntry.id === other.id) continue
+      const overlapX = Math.min(cardEntry.position.x + cardEntry.width, other.position.x + other.width) - Math.max(cardEntry.position.x, other.position.x)
+      const overlapY = Math.min(cardEntry.position.y + cardEntry.height, other.position.y + other.height) - Math.max(cardEntry.position.y, other.position.y)
+      assert.ok(overlapX <= 0 || overlapY <= 0, `${cardEntry.id} 与 ${other.id} 重叠`)
+    }
+  }
+  assert.ok(Math.min(...xs) >= 0 && Math.min(...ys) >= 0)
+})
+
+test('the root sits between its children instead of being pushed onto one lane', () => {
+  const cards = [
+    card('r'),
+    card('b1', { parentId: 'r' }), card('b2', { parentId: 'r' }),
+    card('deep1', { parentId: 'r', kind: 'followup' }), card('deep2', { parentId: 'deep1', kind: 'followup' }),
+  ]
+  const vertical = layoutOf(cards)
+  const position = id => vertical.get(id).position
+  // Leaves in DFS order: b1, b2, deep2 at columns 0, 1, 2.
+  assert.deepEqual(position('b1'), { x: 86, y: 344 })
+  assert.deepEqual(position('b2'), { x: 412, y: 344 })
+  assert.deepEqual(position('deep2'), { x: 738, y: 606 })
+  // The root and the branch node are centred over their own subtrees, so no
+  // edge has to travel past a sibling to reach its child.
+  assert.deepEqual(position('r'), { x: 412, y: 82 })
+  assert.deepEqual(position('deep1'), { x: 738, y: 344 })
+
   const adapted = new HostCardAdapter(snapshot({ cards })).adapt()
   layoutHostCards(adapted, { mode: 'horizontal', viewportWidth: 400, positions: new Map() })
-  const position = id => adapted.find(item => item.id === id).position
-  assert.deepEqual(position('r'), { x: 86, y: 344 })
-  assert.deepEqual(position('deep1'), { x: 412, y: 344 })
-  assert.deepEqual(position('deep2'), { x: 738, y: 344 })
-  assert.deepEqual(position('b1'), { x: 412, y: 606 })
-  assert.deepEqual(position('b2'), { x: 412, y: 82 })
+  const horizontal = new Map(adapted.map(item => [item.id, item]))
+  const hPosition = id => horizontal.get(id).position
+  assert.deepEqual(hPosition('r'), { x: 86, y: 344 })
+  assert.deepEqual(hPosition('b1'), { x: 412, y: 82 })
+  assert.deepEqual(hPosition('b2'), { x: 412, y: 344 })
+  assert.deepEqual(hPosition('deep1'), { x: 412, y: 606 })
+  assert.deepEqual(hPosition('deep2'), { x: 738, y: 606 })
+})
+
+test('a parent loop still gets a card instead of vanishing from the map', () => {
+  const cards = [
+    card('r'),
+    card('a', { parentId: 'b' }),
+    card('b', { parentId: 'a' }),
+  ]
+  const byId = layoutOf(cards)
+  assert.equal(byId.size, 3)
+  for (const entry of byId.values()) {
+    assert.ok(Number.isFinite(entry.position.x) && Number.isFinite(entry.position.y))
+  }
 })
 
 test('serpentine lays the trunk out before any branch', () => {
@@ -203,6 +357,26 @@ test('serpentine lays the trunk out before any branch', () => {
   layoutHostCards(adapted, { mode: 'serpentine', viewportWidth: 340, positions: new Map() })
   const position = id => adapted.find(item => item.id === id).position
   assert.deepEqual(['r', 'deep1', 'deep2', 'b1', 'b2'].map(id => position(id).y), [82, 344, 606, 868, 1130])
+})
+
+test('a camera that frames no card is detected so the map can reopen on a card', () => {
+  const cards = layoutOf([card('r'), card('a', { parentId: 'r' })])
+  const list = [...cards.values()]
+  const viewport = { width: 800, height: 600 }
+  // Centred on the root card: the map shows something.
+  const root = cards.get('r').position
+  assert.equal(
+    hostViewportShowsCard(list, { x: 400 - root.x - 142, y: 300 - root.y - 110, zoom: 1 }, viewport),
+    true,
+  )
+  // The layout moved (new branch, other mode, newer frame) and the saved camera
+  // now points at empty canvas: the caller must re-centre instead of showing it.
+  assert.equal(hostViewportShowsCard(list, { x: -40_000, y: -40_000, zoom: 1 }, viewport), false)
+  // An unmeasurable pane or an unreadable camera answers false; the host checks
+  // the pane size before acting on it.
+  assert.equal(hostViewportShowsCard(list, { x: 0, y: 0, zoom: 1 }, { width: 0, height: 600 }), false)
+  assert.equal(hostViewportShowsCard(list, { x: NaN, y: 0, zoom: 1 }, viewport), false)
+  assert.equal(hostViewportShowsCard([], { x: 0, y: 0, zoom: 1 }, viewport), false)
 })
 
 test('manual positions are keyed by stable card id and survive a complete snapshot replacement', () => {
@@ -477,5 +651,5 @@ test('host minimap clamps an off-screen viewport to the visible edge', () => {
 })
 
 test('exports a stable host frame version for asset synchronization', () => {
-  assert.equal(HOST_FRAME_VERSION, '0.6.0-host.1')
+  assert.equal(HOST_FRAME_VERSION, '0.6.0-host.2')
 })

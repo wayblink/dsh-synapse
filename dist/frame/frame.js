@@ -293,7 +293,7 @@ globalThis.SynapseCache = SynapseCache
 // by the standalone host-data frame; the DSH page keeps its original assets.
 globalThis.__SYNAPSE_HOST_DATA__ = true
 export const SESSION_MAP_PROTOCOL_VERSION = 1
-export const HOST_FRAME_VERSION = '0.6.0-host.1'
+export const HOST_FRAME_VERSION = '0.6.0-host.2'
 export const HOST_CARD_SIZES = Object.freeze({
   standard: Object.freeze({ width: 284, height: 220 }),
   side: Object.freeze({ width: 250, height: 190 }),
@@ -489,6 +489,29 @@ export function hostMainTrunk(cards) {
   return trunk
 }
 
+/**
+ * The conversation tree drawn as a tree.
+ *
+ * Each card is one node; `parentId` is the only edge. The layout is a tidy
+ * layered tree, not a set of per-branch lanes:
+ *
+ *   - leaves take consecutive slots in depth-first order, so every subtree owns
+ *     a contiguous span of slots and sibling subtrees never interleave;
+ *   - an inner node sits between the first and the last of its children, so its
+ *     edges fan out inside its own span and cannot pass another subtree;
+ *   - a level is one row (vertical) or one column (horizontal), as tall as the
+ *     tallest card on it.
+ *
+ * Contiguous spans are exactly what rules out crossings: an edge never leaves
+ * the span of its own subtree, and two subtrees never overlap. The lane scheme
+ * this replaces picked the next free lane from one global alternating counter,
+ * so a branch on the far right could hand a later child a lane on the far left —
+ * the long edge across the whole map that made the picture unreadable.
+ *
+ * Serpentine keeps its document-like wrapped grid: it deliberately drops tree
+ * geometry so a long conversation reads top to bottom, and crossings are the
+ * price of that choice.
+ */
 export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800, positions } = {}) {
   if (!Array.isArray(cards) || cards.length === 0) return cards ?? []
   const layoutMode = LAYOUT_MODES.has(mode) ? mode : 'vertical'
@@ -496,64 +519,25 @@ export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800,
   const children = new Map()
   const roots = []
   for (const card of cards) {
-    if (card.parentId === null || !byId.has(card.parentId)) roots.push(card.id)
+    // A card that names itself as its parent is a root: the alternative is an
+    // edge from the card to itself.
+    const parent = card.parentId !== null && card.parentId !== card.id ? byId.get(card.parentId) : undefined
+    if (parent === undefined) roots.push(card.id)
     else {
-      if (!children.has(card.parentId)) children.set(card.parentId, [])
-      children.get(card.parentId).push(card.id)
+      if (!children.has(parent.id)) children.set(parent.id, [])
+      children.get(parent.id).push(card.id)
     }
   }
-
-  // The trunk keeps lane 0; branches alternate right/left (+1, -1, +2, …).
-  // Inside a branch the first child continues that branch's line, and further
-  // children open new lines, so a detour stays readable in one column.
-  const trunkIds = hostMainTrunk(cards)
-  const trunk = trunkIds.map(id => byId.get(id)).filter(Boolean)
-  const laneByCard = new Map(trunkIds.map(id => [id, 0]))
-  let side = 0
-  const nextSideLane = () => {
-    const magnitude = Math.floor(side / 2) + 1
-    const lane = side % 2 === 0 ? magnitude : -magnitude
-    side += 1
-    return lane
-  }
-  const assign = startId => {
-    const stack = [startId]
-    while (stack.length > 0) {
-      const id = stack.pop()
-      const lane = laneByCard.get(id) ?? 0
-      // A branch continues its parent's line, but a branch off the trunk must
-      // never inherit lane 0 — that is where the main line lives.
-      let continued = false
-      for (const childId of children.get(id) ?? []) {
-        if (!laneByCard.has(childId)) {
-          laneByCard.set(childId, !continued && lane !== 0 ? lane : nextSideLane())
-          continued = true
-        }
-        stack.push(childId)
-      }
-    }
-  }
-  for (const rootId of roots) {
-    if (!laneByCard.has(rootId)) laneByCard.set(rootId, nextSideLane())
-    assign(rootId)
-  }
-  for (const card of cards) if (!laneByCard.has(card.id)) laneByCard.set(card.id, nextSideLane())
-
-  // Reading order for the serpentine grid starts at the main line.
-  const ordered = [...trunk]
-  for (const card of cards) if (!trunkIds.includes(card.id)) ordered.push(card)
 
   const maxWidth = Math.max(...cards.map(card => card.width ?? HOST_CARD_SIZES.standard.width))
   const maxHeight = Math.max(...cards.map(card => card.height ?? HOST_CARD_SIZES.standard.height))
-  const lanes = [0, ...laneByCard.values()]
-  const stepX = maxWidth + CARD_GAP_X
-  const stepY = maxHeight + CARD_GAP_Y
-  // Symmetric extent: the trunk sits halfway between the widest left and
-  // right branches, so it lands on the middle axis of the painted graph.
-  const extent = Math.max(-Math.min(...lanes), Math.max(...lanes))
-  const axisX = CARD_MARGIN_X + extent * stepX
-  const axisY = CARD_MARGIN_Y + extent * stepY
+
+  // Reading order for the serpentine grid starts at the main line.
   if (layoutMode === 'serpentine') {
+    const trunkIds = hostMainTrunk(cards)
+    const trunk = trunkIds.map(id => byId.get(id)).filter(Boolean)
+    const ordered = [...trunk]
+    for (const card of cards) if (!trunkIds.includes(card.id)) ordered.push(card)
     const width = finite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 800
     const margin = 24
     const gapX = 28
@@ -567,39 +551,83 @@ export function layoutHostCards(cards, { mode = 'vertical', viewportWidth = 800,
         y: Math.round(CARD_MARGIN_Y + row * (maxHeight + CARD_GAP_Y)),
       }
     })
-  } else {
-    const positioned = new Map()
-    const positionFor = card => {
-      const chain = []
-      const visiting = new Set()
-      let current = card
-      while (current !== undefined && !positioned.has(current.id) && !visiting.has(current.id)) {
-        visiting.add(current.id)
-        chain.push(current)
-        current = current.parentId === null ? undefined : byId.get(current.parentId)
-      }
-      let parentPosition = current === undefined ? undefined : positioned.get(current.id)
-      while (chain.length > 0) {
-        const next = chain.pop()
-        const lane = laneByCard.get(next.id) ?? 0
-        const position = layoutMode === 'horizontal'
-          ? {
-            x: parentPosition === undefined ? CARD_MARGIN_X : parentPosition.x + (parentPosition.width ?? maxWidth) + CARD_GAP_X,
-            y: axisY + lane * (maxHeight + CARD_GAP_Y),
-          }
-          : {
-            x: axisX + lane * (maxWidth + CARD_GAP_X),
-            y: parentPosition === undefined ? CARD_MARGIN_Y : parentPosition.y + (parentPosition.height ?? maxHeight) + CARD_GAP_Y,
-          }
-        positioned.set(next.id, { ...position, width: next.width ?? maxWidth, height: next.height ?? maxHeight })
-        next.naturalPosition = position
-        parentPosition = positioned.get(next.id)
-      }
-      return positioned.get(card.id)
-    }
-    for (const card of cards) positionFor(card)
+    return applyHostPositions(cards, positions)
   }
 
+  const horizontal = layoutMode === 'horizontal'
+  const depthOf = new Map()
+  const firstSlot = new Map()
+  const lastSlot = new Map()
+  let nextSlot = 0
+  // Iterative DFS: a 300-turn conversation is a 300-deep chain, and recursion
+  // would be one stack frame per turn of the picture.
+  const laySubtree = rootId => {
+    const stack = [{ id: rootId, depth: 0, next: 0 }]
+    depthOf.set(rootId, 0)
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]
+      const kids = children.get(frame.id) ?? []
+      if (frame.next < kids.length) {
+        const childId = kids[frame.next++]
+        if (depthOf.has(childId)) continue
+        depthOf.set(childId, frame.depth + 1)
+        stack.push({ id: childId, depth: frame.depth + 1, next: 0 })
+        continue
+      }
+      stack.pop()
+      let first = Infinity
+      let last = -Infinity
+      for (const childId of kids) {
+        if (!firstSlot.has(childId)) continue
+        first = Math.min(first, firstSlot.get(childId))
+        last = Math.max(last, lastSlot.get(childId))
+      }
+      if (first === Infinity) {
+        firstSlot.set(frame.id, nextSlot)
+        lastSlot.set(frame.id, nextSlot)
+        nextSlot += 1
+      } else {
+        firstSlot.set(frame.id, first)
+        lastSlot.set(frame.id, last)
+      }
+    }
+  }
+  for (const rootId of roots) if (!depthOf.has(rootId)) laySubtree(rootId)
+  // A parent loop has no root to start from; give each leftover card its own
+  // slot rather than dropping it from the map.
+  for (const card of cards) if (!depthOf.has(card.id)) laySubtree(card.id)
+
+  // One row (or column) per depth, as large as the largest card on that level,
+  // so a tall card cannot be overlapped by the next level.
+  const levelSize = new Map()
+  for (const card of cards) {
+    const depth = depthOf.get(card.id) ?? 0
+    const size = horizontal ? (card.width ?? maxWidth) : (card.height ?? maxHeight)
+    levelSize.set(depth, Math.max(levelSize.get(depth) ?? 0, size))
+  }
+  const deepest = Math.max(0, ...levelSize.keys())
+  const levelAt = []
+  let cursor = horizontal ? CARD_MARGIN_X : CARD_MARGIN_Y
+  for (let depth = 0; depth <= deepest; depth++) {
+    levelAt[depth] = cursor
+    cursor += (levelSize.get(depth) ?? (horizontal ? maxWidth : maxHeight)) + (horizontal ? CARD_GAP_X : CARD_GAP_Y)
+  }
+
+  const slotStep = horizontal ? maxHeight + CARD_GAP_Y : maxWidth + CARD_GAP_X
+  const slotOrigin = horizontal ? CARD_MARGIN_Y : CARD_MARGIN_X
+  for (const card of cards) {
+    const depth = depthOf.get(card.id) ?? 0
+    const first = firstSlot.get(card.id) ?? 0
+    const last = lastSlot.get(card.id) ?? first
+    const cross = Math.round(slotOrigin + ((first + last) / 2) * slotStep)
+    const main = levelAt[depth] ?? slotOrigin
+    card.naturalPosition = horizontal ? { x: main, y: cross } : { x: cross, y: main }
+  }
+  return applyHostPositions(cards, positions)
+}
+
+/** Saved drags win; everything else takes its computed place. */
+function applyHostPositions(cards, positions) {
   for (const card of cards) {
     const saved = readPosition(positions, card.id)
     if (saved !== undefined && finite(saved.x) && finite(saved.y)) {
@@ -635,6 +663,35 @@ export function hostScopedCards(cards, snapshot, scopeMode = 'session') {
     }
   }
   return cards.filter(card => allowed.has(card.id))
+}
+
+/**
+ * Whether the camera's viewport overlaps at least one card.
+ *
+ * The camera is a saved preference, but the layout can change under it — a new
+ * turn, a switch of layout mode, or a frame upgrade that lays the tree out
+ * differently. A camera that frames nothing is a blank map with no hint of where
+ * the conversation went, so the host re-centres on the card being read instead.
+ */
+export function hostViewportShowsCard(cards, camera, viewport, { padding = 24 } = {}) {
+  if (!Array.isArray(cards) || cards.length === 0) return false
+  if (!isRecord(camera) || !isRecord(viewport)) return false
+  if (!finite(camera.x) || !finite(camera.y) || !finite(camera.zoom) || camera.zoom <= 0) return false
+  const width = finite(viewport.width) ? viewport.width : 0
+  const height = finite(viewport.height) ? viewport.height : 0
+  if (width <= 0 || height <= 0) return false
+  const left = (padding - camera.x) / camera.zoom
+  const top = (padding - camera.y) / camera.zoom
+  const right = (width - padding - camera.x) / camera.zoom
+  const bottom = (height - padding - camera.y) / camera.zoom
+  return cards.some(card => {
+    const position = card?.position
+    if (!isRecord(position) || !finite(position.x) || !finite(position.y)) return false
+    const cardWidth = finite(card.width) ? card.width : HOST_CARD_SIZES.standard.width
+    const cardHeight = finite(card.height) ? card.height : HOST_CARD_SIZES.standard.height
+    return position.x < right && position.x + cardWidth > left
+      && position.y < bottom && position.y + cardHeight > top
+  })
 }
 
 const minimapClamp = (value, min, max) => Math.min(max, Math.max(min, value))
@@ -1115,6 +1172,7 @@ globalThis.HostData = {
   HostFrameBridge,
   layoutHostCards,
   hostMainTrunk,
+  hostViewportShowsCard,
   hostScopedCards,
   hostMinimapGeometry,
   hostMinimapWorldPoint,
@@ -2034,14 +2092,29 @@ function firstAvailableCardPosition(position, occupied, size = {}) {
   }
 }
 
-function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = {}) {
+/** Which way the host layout grows; undefined means "decide from the geometry". */
+function hostConnectorAxis() {
+  if (!(typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)) return undefined
+  if (state.layoutMode === 'horizontal') return 'horizontal'
+  if (state.layoutMode === 'vertical') return 'vertical'
+  // Serpentine wraps rows in both directions, so its anchor still follows the
+  // dominant delta of each edge.
+  return undefined
+}
+
+function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = {}, axis = undefined) {
   const fromWidth = fromSize.width ?? CARD_WIDTH
   const fromHeight = fromSize.height ?? CARD_HEIGHT
   const toWidth = toSize.width ?? CARD_WIDTH
   const toHeight = toSize.height ?? CARD_HEIGHT
-  // Horizontal chains leave from the right edge; vertical chains and snake
-  // rows leave from the bottom. The dominant delta picks the anchor pair.
-  const horizontal = Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
+  // The layout direction decides the anchor pair: in a vertical tree a card
+  // leaves from its bottom and enters the next one's top even when the child
+  // sits far to the side, because the edge is a level down, not a sideways
+  // chain. Without a hint the dominant delta picks, which is what the DSH
+  // canvas and the snake grid need.
+  const horizontal = axis === undefined
+    ? Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
+    : axis === 'horizontal'
   if (horizontal) {
     const fromX = fromPosition.x + fromWidth
     const fromY = fromPosition.y + fromHeight / 2
@@ -2058,12 +2131,12 @@ function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = 
   return `M ${fromX} ${fromY} C ${fromX} ${fromY + bend}, ${toX} ${toY - bend}, ${toX} ${toY}`
 }
 
-function connectorPath(fromCardOrPosition, toCardOrPosition) {
+function connectorPath(fromCardOrPosition, toCardOrPosition, axis = hostConnectorAxis()) {
   const fromCard = fromCardOrPosition?.position === undefined ? fromCardOrPosition : fromCardOrPosition.position
   const toCard = toCardOrPosition?.position === undefined ? toCardOrPosition : toCardOrPosition.position
   const fromSize = fromCardOrPosition?.position === undefined ? {} : fromCardOrPosition
   const toSize = toCardOrPosition?.position === undefined ? {} : toCardOrPosition
-  return connectorPathBetween(fromCard, toCard, fromSize, toSize)
+  return connectorPathBetween(fromCard, toCard, fromSize, toSize, axis)
 }
 
 function connectorPathFromElements(fromCard, toCard) {
@@ -2111,8 +2184,9 @@ function refreshCardConnectors(cardId) {
     const toCard = byId.get(toId)
     if (fromCard === undefined || toCard === undefined) continue
     // Data-driven endpoints: the counterpart card may be unmounted (outside
-    // the viewport) but its position is still authoritative.
-    path.setAttribute('d', connectorPath(fromCard.position, toCard.position))
+    // the viewport) but its position is still authoritative. The cards carry
+    // their sizes, so the anchor lands on the edge the first render used.
+    path.setAttribute('d', connectorPath(fromCard, toCard))
   }
 }
 
@@ -3611,6 +3685,18 @@ function applyHostViewState(viewState, { initial = false } = {}) {
   render()
   applyCanvasTransform()
   syncCanvasViewport({ immediate: true })
+  const viewport = document.querySelector('.canvas-viewport')
+  if (initial && viewport instanceof HTMLElement && viewport.clientWidth > 0
+    && !HostData.hostViewportShowsCard(
+      state.canvasCards ?? [],
+      { ...state.canvasCamera, zoom: state.zoom },
+      { width: viewport.clientWidth, height: viewport.clientHeight },
+    )) {
+    // A saved camera belongs to the layout it was saved under. When the tree has
+    // moved since — a new turn, another layout mode, a frame upgrade — framing
+    // empty canvas tells the reader nothing, so open on the card being read.
+    queueActiveCardFocus()
+  }
   if (!initial) notifyHostViewChanged()
 }
 

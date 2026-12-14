@@ -908,14 +908,29 @@ function firstAvailableCardPosition(position, occupied, size = {}) {
   }
 }
 
-function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = {}) {
+/** Which way the host layout grows; undefined means "decide from the geometry". */
+function hostConnectorAxis() {
+  if (!(typeof HOST_DATA_MODE !== 'undefined' && HOST_DATA_MODE)) return undefined
+  if (state.layoutMode === 'horizontal') return 'horizontal'
+  if (state.layoutMode === 'vertical') return 'vertical'
+  // Serpentine wraps rows in both directions, so its anchor still follows the
+  // dominant delta of each edge.
+  return undefined
+}
+
+function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = {}, axis = undefined) {
   const fromWidth = fromSize.width ?? CARD_WIDTH
   const fromHeight = fromSize.height ?? CARD_HEIGHT
   const toWidth = toSize.width ?? CARD_WIDTH
   const toHeight = toSize.height ?? CARD_HEIGHT
-  // Horizontal chains leave from the right edge; vertical chains and snake
-  // rows leave from the bottom. The dominant delta picks the anchor pair.
-  const horizontal = Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
+  // The layout direction decides the anchor pair: in a vertical tree a card
+  // leaves from its bottom and enters the next one's top even when the child
+  // sits far to the side, because the edge is a level down, not a sideways
+  // chain. Without a hint the dominant delta picks, which is what the DSH
+  // canvas and the snake grid need.
+  const horizontal = axis === undefined
+    ? Math.abs(toPosition.x - fromPosition.x) >= Math.abs(toPosition.y - fromPosition.y)
+    : axis === 'horizontal'
   if (horizontal) {
     const fromX = fromPosition.x + fromWidth
     const fromY = fromPosition.y + fromHeight / 2
@@ -932,12 +947,12 @@ function connectorPathBetween(fromPosition, toPosition, fromSize = {}, toSize = 
   return `M ${fromX} ${fromY} C ${fromX} ${fromY + bend}, ${toX} ${toY - bend}, ${toX} ${toY}`
 }
 
-function connectorPath(fromCardOrPosition, toCardOrPosition) {
+function connectorPath(fromCardOrPosition, toCardOrPosition, axis = hostConnectorAxis()) {
   const fromCard = fromCardOrPosition?.position === undefined ? fromCardOrPosition : fromCardOrPosition.position
   const toCard = toCardOrPosition?.position === undefined ? toCardOrPosition : toCardOrPosition.position
   const fromSize = fromCardOrPosition?.position === undefined ? {} : fromCardOrPosition
   const toSize = toCardOrPosition?.position === undefined ? {} : toCardOrPosition
-  return connectorPathBetween(fromCard, toCard, fromSize, toSize)
+  return connectorPathBetween(fromCard, toCard, fromSize, toSize, axis)
 }
 
 function connectorPathFromElements(fromCard, toCard) {
@@ -985,8 +1000,9 @@ function refreshCardConnectors(cardId) {
     const toCard = byId.get(toId)
     if (fromCard === undefined || toCard === undefined) continue
     // Data-driven endpoints: the counterpart card may be unmounted (outside
-    // the viewport) but its position is still authoritative.
-    path.setAttribute('d', connectorPath(fromCard.position, toCard.position))
+    // the viewport) but its position is still authoritative. The cards carry
+    // their sizes, so the anchor lands on the edge the first render used.
+    path.setAttribute('d', connectorPath(fromCard, toCard))
   }
 }
 
@@ -2485,6 +2501,18 @@ function applyHostViewState(viewState, { initial = false } = {}) {
   render()
   applyCanvasTransform()
   syncCanvasViewport({ immediate: true })
+  const viewport = document.querySelector('.canvas-viewport')
+  if (initial && viewport instanceof HTMLElement && viewport.clientWidth > 0
+    && !HostData.hostViewportShowsCard(
+      state.canvasCards ?? [],
+      { ...state.canvasCamera, zoom: state.zoom },
+      { width: viewport.clientWidth, height: viewport.clientHeight },
+    )) {
+    // A saved camera belongs to the layout it was saved under. When the tree has
+    // moved since — a new turn, another layout mode, a frame upgrade — framing
+    // empty canvas tells the reader nothing, so open on the card being read.
+    queueActiveCardFocus()
+  }
   if (!initial) notifyHostViewChanged()
 }
 

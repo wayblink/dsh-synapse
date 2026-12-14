@@ -52,7 +52,7 @@ test('standalone frame HTML is local-only, locks down connections and framing, a
 
 test('standalone assets are served without any additional referenced resource', async t => {
   const files = new Map()
-  for (const name of ['index.html', 'frame.js', 'frame.css', 'protocol.json']) files.set(`/session-map/0.6.0-host.1/${name}`, await read(`dist/frame/${name}`))
+  for (const name of ['index.html', 'frame.js', 'frame.css', 'protocol.json']) files.set(`/session-map/0.6.0-host.2/${name}`, await read(`dist/frame/${name}`))
   const requests = []
   const server = createServer((req, res) => {
     requests.push(req.url)
@@ -63,14 +63,14 @@ test('standalone assets are served without any additional referenced resource', 
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
-  const base = `http://127.0.0.1:${server.address().port}/session-map/0.6.0-host.1/`
+  const base = `http://127.0.0.1:${server.address().port}/session-map/0.6.0-host.2/`
   const response = await fetch(`${base}index.html`)
   assert.equal(response.status, 200)
   const html = await response.text()
   const references = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map(match => match[1])
   assert.deepEqual(references.sort(), ['./frame.css', './frame.js'])
   for (const reference of references) assert.equal((await fetch(new URL(reference, base))).status, 200)
-  assert.deepEqual(requests.sort(), ['/session-map/0.6.0-host.1/frame.css', '/session-map/0.6.0-host.1/frame.js', '/session-map/0.6.0-host.1/index.html'])
+  assert.deepEqual(requests.sort(), ['/session-map/0.6.0-host.2/frame.css', '/session-map/0.6.0-host.2/frame.js', '/session-map/0.6.0-host.2/index.html'])
 })
 
 test('host mode makes api, post and dshRpc inert before any browser request', async () => {
@@ -192,6 +192,28 @@ test('card geometry reads per-card dimensions instead of the DSH 310x276 constan
   )
   assert.match(path, /^M 284 110 /)
   assert.match(path, / 300 95$/)
+})
+
+test('the connector anchor follows the host layout instead of the longest delta', () => {
+  const context = vm.createContext({ CARD_WIDTH: 310, CARD_HEIGHT: 276 })
+  vm.runInContext(slice(app, 'function connectorPathBetween(', 'function connectorPath('), context)
+  const parent = { x: 0, y: 0 }
+  const child = { x: 400, y: 262 }
+  const size = { width: 284, height: 220 }
+  // Far to the side but one level down: a vertical tree still leaves the parent
+  // bottom and enters the child top. Without the hint the horizontal delta wins
+  // and the edge would wrap around the card instead.
+  const vertical = context.connectorPathBetween(parent, child, size, size, 'vertical')
+  assert.match(vertical, /^M 142 220 /)
+  assert.match(vertical, / 542 262$/)
+  const horizontal = context.connectorPathBetween(parent, child, size, size, 'horizontal')
+  assert.match(horizontal, /^M 284 110 /)
+  assert.match(horizontal, / 400 372$/)
+  // The DSH canvas passes no hint and keeps the dominant-delta rule.
+  assert.equal(
+    context.connectorPathBetween(parent, child, size, size),
+    context.connectorPathBetween(parent, child, size, size, undefined),
+  )
 })
 
 test('the DSH page keeps its original asset path and never loads host-data.js', async () => {

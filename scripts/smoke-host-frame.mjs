@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { HOST_FRAME_VERSION } from '../host-data.js'
+
 const root = new URL('../dist/frame/', import.meta.url)
+// The version is read from the frame source, not copied here: a bump must not
+// leave the probe pointing at an asset directory that no longer exists.
+const framePath = `/session-map/${HOST_FRAME_VERSION}`
 const chromeCandidates = [
   process.env.CHROME_PATH,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -52,7 +57,7 @@ const snapshot = {
 }
 
 const harness = `<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>host-frame smoke</title></head><body>
-<iframe id="frame" src="/session-map/0.6.0-host.1/index.html" style="width:420px;height:720px"></iframe>
+<iframe id="frame" src="${framePath}/index.html" style="width:420px;height:720px"></iframe>
 <pre id="result">pending</pre>
 <script>
 const frame = document.querySelector('#frame')
@@ -149,7 +154,7 @@ frame.addEventListener('load', () => {
 </script></body></html>`
 
 const files = new Map()
-for (const name of ['index.html', 'frame.js', 'frame.css', 'protocol.json']) files.set(`/session-map/0.6.0-host.1/${name}`, await readFile(new URL(name, root)))
+for (const name of ['index.html', 'frame.js', 'frame.css', 'protocol.json']) files.set(`${framePath}/${name}`, await readFile(new URL(name, root)))
 const requests = []
 const server = createServer((req, res) => {
   requests.push(req.url)
@@ -188,7 +193,7 @@ try {
   const result = JSON.parse(match[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'))
   assert.deepEqual(result.errors, [])
   for (const check of result.checks) assert.equal(check.ok, true, `${check.name}: ${check.detail}`)
-  const allowed = new Set(['/harness.html', '/session-map/0.6.0-host.1/index.html', '/session-map/0.6.0-host.1/frame.css', '/session-map/0.6.0-host.1/frame.js'])
+  const allowed = new Set(['/harness.html', `${framePath}/index.html`, `${framePath}/frame.css`, `${framePath}/frame.js`])
   assert.deepEqual([...new Set(requests)].sort(), [...allowed].sort())
   console.log(JSON.stringify({ ok: true, checks: result.checks.length, requests: [...new Set(requests)], messages: result.messages.map(message => message.type) }, null, 2))
 } finally {

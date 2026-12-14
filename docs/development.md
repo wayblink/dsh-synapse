@@ -42,6 +42,8 @@ The package has no transpilation step. `build` syntax-checks the browser sources
 
 `dsh-synapse/frame` exports `dist/frame/index.html`. The frame speaks the version 1 `SessionMapSnapshot` protocol, accepts data only from `window.parent` at the same origin, and never calls DSH APIs or starts the DSH projection poll. The parent owns session data and selection; the frame owns camera, layout, collapse and list state and reports changes through `map:view-changed`.
 
+The host layout (`layoutHostCards`) is a tidy layered tree: leaves take consecutive slots in depth-first order, an inner node is centred between its first and last child, and each level is one row (or column) as tall as the tallest card on it. Contiguous, non-overlapping subtree spans are what keep two edges of the same level from swapping order, so the picture cannot produce a line running from one side of the map to the other. Serpentine mode deliberately ignores the tree and wraps into a grid. Connectors follow the layout direction (bottom-to-top when vertical, right-to-left when horizontal); the DSH canvas passes no hint and keeps its dominant-delta anchoring.
+
 Run the optional real-browser smoke probe (Chrome/Chromium; set `CHROME_PATH` when needed):
 
 ```powershell
